@@ -22,6 +22,7 @@ type trailConnectionResponse struct {
 type trailStepResponse struct {
 	Step       core.TrailStepName       `json:"step"`
 	At         *time.Time               `json:"at,omitempty"`
+	LastAt     *time.Time               `json:"last_at,omitempty"`
 	Failure    core.TrailFailure        `json:"failure,omitempty"`
 	Connection *trailConnectionResponse `json:"connection,omitempty"`
 }
@@ -65,7 +66,7 @@ func trailItemDTO(item core.TrailItem) trailItemResponse {
 		Status: item.Status, Seasons: item.Seasons, Steps: make([]trailStepResponse, 0, len(item.Steps)),
 	}
 	for _, step := range item.Steps {
-		dto := trailStepResponse{Step: step.Name, At: step.At, Failure: step.Failure}
+		dto := trailStepResponse{Step: step.Name, At: step.At, LastAt: step.LastAt, Failure: step.Failure}
 		if step.Connection != nil {
 			dto.Connection = &trailConnectionResponse{Kind: step.Connection.Kind, ID: step.Connection.ID, Name: step.Connection.Name}
 		}

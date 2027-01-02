@@ -17,7 +17,7 @@ import {
   statusLabel,
   titleWithYear,
 } from "./request-format.js";
-import { titlePath } from "./title-grid.js";
+import { stepsPath, titlePath } from "./title-grid.js";
 
 type MyRequestsProps = Readonly<{
   query: ReturnType<typeof useRequests>;
@@ -135,7 +135,14 @@ function RequestCard({
           <span className={statusBadgeClass(request.status)}>
             {statusLabel(request.status)}
           </span>{" "}
-          <When at={request.created_at} />
+          <When at={request.created_at} />{" "}
+          <Link to={stepsPath(request)}>
+            Steps
+            <span className="visually-hidden">
+              {" "}
+              of {titleWithYear(request)}
+            </span>
+          </Link>
         </p>
         {request.decision_reason === "" ? null : (
           <p className="row-detail">{request.decision_reason}</p>

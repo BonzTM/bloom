@@ -72,7 +72,7 @@ func testBackupSchema(t *testing.T, pool *sql.DB, driver config.Driver, source c
 			t.Errorf("%s comes before %s, which it refers to", child, parent)
 		}
 	}
-	if schema.Version < 55 {
+	if schema.Version < 60 {
 		t.Errorf("schema version = %d", schema.Version)
 	}
 }

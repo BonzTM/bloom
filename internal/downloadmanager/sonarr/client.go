@@ -52,6 +52,7 @@ const (
 var (
 	_ core.DownloadManagerAdapter = (*Client)(nil)
 	_ core.ConnectionProber       = (*Client)(nil)
+	_ core.DownloadQueueReader    = (*Client)(nil)
 )
 
 // New constructs a validated Sonarr adapter.
@@ -411,19 +412,62 @@ func (c *Client) Queue(ctx context.Context, managerID string, seasons []int) (co
 			}
 		}
 	}
-	var series sonarrapi.SeriesResource
-	if requestErr := c.http.GetJSON(ctx, "series", "/api/v3/series/"+managerID, &series); requestErr != nil {
-		return core.DownloadProgress{}, requestErr
-	}
-	hasFile, files, err := requestedSeasonFiles(series, seasons)
+	hasFile, files, err := c.seasonFiles(ctx, managerID, seasons)
 	if err != nil {
-		return progress, err
+		return core.DownloadProgress{}, err
 	}
 	progress.HasFile, progress.SeasonFiles = hasFile, files
 	if progress.Status == "not_queued" {
 		progress.Complete = hasFile
 	}
 	return progress, nil
+}
+
+// QueuedItems returns the identifier of each title with a download.
+func (c *Client) QueuedItems(ctx context.Context) (core.DownloadQueue, error) {
+	return arr.QueuedItems(ctx, func(ctx context.Context, path string) (arr.QueuePage, error) {
+		var queue sonarrapi.QueueResourcePagingResource
+		if err := c.http.GetJSON(ctx, "queue", path, &queue); err != nil {
+			return arr.QueuePage{}, err
+		}
+		page := arr.QueuePage{Total: queue.TotalRecords}
+		if queue.Records != nil {
+			for _, item := range *queue.Records {
+				page.Records = append(page.Records, arr.QueueRecord{ID: idText(item.Id), Item: idText(item.SeriesId)})
+			}
+		}
+		return page, nil
+	})
+}
+
+// idText is empty for a missing identifier.
+func idText(id *int32) string {
+	if id == nil {
+		return ""
+	}
+	return strconv.FormatInt(int64(*id), 10)
+}
+
+// HasFiles reports whether any episode of the seasons has its file.
+func (c *Client) HasFiles(ctx context.Context, managerID string, seasons []int) (bool, error) {
+	if _, err := parsePositiveInt32(managerID); err != nil {
+		return false, err
+	}
+	_, files, err := c.seasonFiles(ctx, managerID, seasons)
+	for _, count := range files {
+		if count > 0 {
+			return true, err
+		}
+	}
+	return false, err
+}
+
+func (c *Client) seasonFiles(ctx context.Context, managerID string, seasons []int) (bool, map[int]int, error) {
+	var series sonarrapi.SeriesResource
+	if err := c.http.GetJSON(ctx, "series", "/api/v3/series/"+managerID, &series); err != nil {
+		return false, nil, err
+	}
+	return requestedSeasonFiles(series, seasons)
 }
 
 // CloseIdleConnections releases pooled connections.

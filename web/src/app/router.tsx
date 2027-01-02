@@ -65,6 +65,9 @@ const LazyBrowseTitlesRoute = lazy(
 const LazyPersonRoute = lazy(() => import("../routes/person-route.js"));
 const LazyCollectionRoute = lazy(() => import("../routes/collection-route.js"));
 const LazyTitleRoute = lazy(() => import("../routes/title-route.js"));
+const LazyTitleStepsRoute = lazy(
+  () => import("../routes/title-steps-route.js"),
+);
 const LazyDownloadManagersRoute = lazy(
   () => import("../routes/download-managers-route.js"),
 );
@@ -338,6 +341,18 @@ const routes: RouteObject[] = [
           <RequirePermission anyOf={[permissions.requestsCreate]}>
             <LazyPage loading="Loading the title…">
               <LazyTitleRoute />
+            </LazyPage>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: "requests/:kind/:id/steps",
+        element: (
+          <RequirePermission
+            anyOf={[permissions.requestsReadOwn, permissions.requestsApprove]}
+          >
+            <LazyPage loading="Loading the steps…">
+              <LazyTitleStepsRoute />
             </LazyPage>
           </RequirePermission>
         ),

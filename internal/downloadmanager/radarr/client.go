@@ -44,6 +44,7 @@ const maxMovieResults = 1024
 var (
 	_ core.DownloadManagerAdapter = (*Client)(nil)
 	_ core.ConnectionProber       = (*Client)(nil)
+	_ core.DownloadQueueReader    = (*Client)(nil)
 )
 
 // New constructs a validated Radarr adapter.
@@ -284,7 +285,7 @@ func (c *Client) Queue(ctx context.Context, managerID string, _ []int) (core.Dow
 	}
 	var queue radarrapi.QueueResourcePagingResource
 	path := "/api/v3/queue?page=1&pageSize=100&includeMovie=true&movieIds=" + url.QueryEscape(managerID)
-	if err := c.http.GetJSON(ctx, "queue", path, &queue); err != nil {
+	if err = c.http.GetJSON(ctx, "queue", path, &queue); err != nil {
 		return core.DownloadProgress{}, err
 	}
 	progress := core.DownloadProgress{Status: "not_queued"}
@@ -296,16 +297,56 @@ func (c *Client) Queue(ctx context.Context, managerID string, _ []int) (core.Dow
 			}
 		}
 	}
-	var movie radarrapi.MovieResource
-	if err := c.http.GetJSON(ctx, "movie", "/api/v3/movie/"+managerID, &movie); err != nil {
+	hasFile, err := c.hasFile(ctx, managerID)
+	if err != nil {
 		return core.DownloadProgress{}, err
 	}
-	hasFile := movie.HasFile != nil && *movie.HasFile
 	progress.HasFile = hasFile
 	if progress.Status == "not_queued" {
 		progress.Complete = hasFile
 	}
 	return progress, nil
+}
+
+// QueuedItems returns the identifier of each title with a download.
+func (c *Client) QueuedItems(ctx context.Context) (core.DownloadQueue, error) {
+	return arr.QueuedItems(ctx, func(ctx context.Context, path string) (arr.QueuePage, error) {
+		var queue radarrapi.QueueResourcePagingResource
+		if err := c.http.GetJSON(ctx, "queue", path, &queue); err != nil {
+			return arr.QueuePage{}, err
+		}
+		page := arr.QueuePage{Total: queue.TotalRecords}
+		if queue.Records != nil {
+			for _, item := range *queue.Records {
+				page.Records = append(page.Records, arr.QueueRecord{ID: idText(item.Id), Item: idText(item.MovieId)})
+			}
+		}
+		return page, nil
+	})
+}
+
+// idText is empty for a missing identifier.
+func idText(id *int32) string {
+	if id == nil {
+		return ""
+	}
+	return strconv.FormatInt(int64(*id), 10)
+}
+
+// HasFiles reports whether the movie has its file.
+func (c *Client) HasFiles(ctx context.Context, managerID string, _ []int) (bool, error) {
+	if _, err := parsePositiveInt32(managerID); err != nil {
+		return false, err
+	}
+	return c.hasFile(ctx, managerID)
+}
+
+func (c *Client) hasFile(ctx context.Context, managerID string) (bool, error) {
+	var movie radarrapi.MovieResource
+	if err := c.http.GetJSON(ctx, "movie", "/api/v3/movie/"+managerID, &movie); err != nil {
+		return false, err
+	}
+	return movie.HasFile != nil && *movie.HasFile, nil
 }
 
 // CloseIdleConnections releases pooled connections.

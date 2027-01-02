@@ -34,7 +34,7 @@ import {
   statusLabel,
   titleWithYear,
 } from "./request-format.js";
-import { titlePath } from "./title-grid.js";
+import { stepsPath, titlePath } from "./title-grid.js";
 
 type RequestsQuery = ReturnType<typeof useRequests>;
 
@@ -237,6 +237,9 @@ function RequestRow({
             live={live}
           />
         ) : null}
+        <Link to={stepsPath(request)} className="row-detail">
+          Steps<span className="visually-hidden"> of {title}</span>
+        </Link>
       </td>
       <td>
         <When at={request.created_at} />

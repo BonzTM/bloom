@@ -28,6 +28,7 @@ type Manager struct {
 	refused           map[string]bool
 	held              map[string]chan struct{}
 	asked             map[int][]int
+	downloading       map[string]bool // by TMDB number
 }
 
 // NewManager starts a download manager without titles. Its kind is "radarr" or "sonarr".
@@ -41,7 +42,7 @@ func NewManager(ctx context.Context, host, kind string) (*Manager, error) {
 	fixed("qualityprofile", []Object{{"id": 7, "name": "Any quality"}})
 	fixed("rootfolder", []Object{{"id": 1, "path": "/media"}})
 	fixed("tag", []Object{{"id": 3, "label": "bloom"}})
-	fixed("queue", Object{"records": []Object{}})
+	mux.HandleFunc("GET /api/v3/queue", m.queue)
 	mux.HandleFunc("GET /api/v3/movie/lookup/tmdb", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, lookup(r.URL.Query().Get("tmdbId")))
 	})
@@ -71,7 +72,7 @@ func NewManager(ctx context.Context, host, kind string) (*Manager, error) {
 }
 
 func newManager(kind string) *Manager {
-	m := &Manager{resource: "movie", idField: "tmdbId", refused: map[string]bool{}, held: map[string]chan struct{}{}, asked: map[int][]int{}}
+	m := &Manager{resource: "movie", idField: "tmdbId", refused: map[string]bool{}, held: map[string]chan struct{}{}, asked: map[int][]int{}, downloading: map[string]bool{}}
 	if kind == "sonarr" {
 		m.resource, m.idField = "series", "tvdbId"
 	}
@@ -127,6 +128,26 @@ func (m *Manager) Refuse(tmdbID int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.refused[text(tmdbID)] = true
+}
+
+// Download puts a download for a title into the queue.
+func (m *Manager) Download(tmdbID int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.downloading[text(tmdbID)] = true
+}
+
+// queue answers with one page of the downloads, like the real manager.
+func (m *Manager) queue(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	records := []Object{}
+	for _, title := range m.titles {
+		if m.downloading[text(title["tmdbId"])] {
+			records = append(records, Object{"id": len(records) + 1, m.resource + "Id": title["id"], "status": "downloading", "size": 1000, "sizeleft": 400})
+		}
+	}
+	writeJSON(w, Object{"page": 1, "pageSize": 100, "totalRecords": len(records), "records": records})
 }
 
 // Hold makes the manager accept a title without an answer. The channel closes

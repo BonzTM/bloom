@@ -92,6 +92,14 @@ func (s *site) workerChanges(before, after records.Snapshot, sent ...int) []reco
 	common = append(common, records.Expected{
 		Table: "trail_steps", What: records.NewRow, Reason: "a request that is sent gets its step",
 		Only: func(_, row records.Row) bool { return text(row["step"]) == "sent" },
+	}, records.Expected{
+		Table: "trail_steps", What: records.NewRow, Reason: "a request that was sent has no download",
+		Only: func(_, row records.Row) bool {
+			request := find(after["requests"], "id", row["request_id"])
+			return text(row["step"]) == "no_download" && request != nil && text(request["status"]) == "processing"
+		},
+	}, records.Expected{
+		Table: "trail_steps", What: records.Changed, Reason: "it still has none", Columns: []string{"last_seen_at"}, Only: goesOn,
 	})
 	expected := slices.Concat(common, countedChanges(before), waitingChanges(before), interruptedChanges(before), releasedLocks(before))
 	for _, number := range sent {

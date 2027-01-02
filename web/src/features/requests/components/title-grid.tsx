@@ -15,6 +15,13 @@ export function titlePath(
   return `/requests/${KIND_SEGMENTS[title.kind]}/${title.provider_id}`;
 }
 
+// The page with the steps of the requests for a title.
+export function stepsPath(
+  title: Pick<MetadataTitle, "kind" | "provider_id">,
+): string {
+  return `${titlePath(title)}/steps`;
+}
+
 type TitleGridProps = Readonly<{
   label: string;
   titles: readonly RowTitle[];

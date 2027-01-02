@@ -808,6 +808,7 @@ type TrailStep struct {
 	ConnectionKind string
 	ConnectionID   string
 	ConnectionName string
+	LastSeenAt     sql.NullTime
 }
 
 type Watch struct {

@@ -7779,19 +7779,27 @@ components:
       properties:
         step:
           type: string
-          enum: [requested, approved, sent, send_failed, available, failed, declined, cancelled, closed]
+          enum: [requested, approved, sent, send_failed, no_download, check_failed, available, failed, declined, cancelled, closed]
           description: |
             `sent` means that the download manager took the title, and `send_failed` that it
-            did not. `failed` means that Bloom gave up on a title that it had sent.
+            did not. `no_download` means that it has the title, and neither a download nor a file.
+            `check_failed` means that a service did not say whether the title is there. Bloom asks
+            again. `failed` means that Bloom gave up on a title that it had sent.
         at:
           type: string
           format: date-time
           description: Absent when Bloom did not record the time, for example for an older request.
+        last_at:
+          type: string
+          format: date-time
+          description: |
+            When Bloom last saw the same at a check. Present only for `no_download` and
+            `check_failed`, when there was more than one.
         failure:
           type: string
           enum: [unreachable, unauthorized, refused, not_found, malformed, internal]
           description: |
-            Why `send_failed` or `failed` happened. Absent when Bloom did not record it.
+            Why `send_failed`, `check_failed`, or `failed` happened. Absent when Bloom did not record it.
             `not_found` means that the service does not know the title or an option of the
             request profile. `internal` means trouble inside Bloom.
         connection:

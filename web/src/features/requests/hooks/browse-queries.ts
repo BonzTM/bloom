@@ -162,3 +162,21 @@ export function useCalendar(accountId: string, month: string) {
     meta: { sessionScoped: true },
   });
 }
+
+// The steps of the requests for a title. Bloom checks a title that waits every few
+// minutes, so an open page follows along.
+export function useTitleTrail(
+  accountId: string,
+  kind: MediaKind,
+  providerId: string,
+) {
+  const api = useRequestsApi();
+  return useQuery({
+    queryKey: ["requests", "trail", accountId, kind, providerId],
+    queryFn: ({ signal }) => api.titleTrail(kind, providerId, signal),
+    staleTime: 0,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    meta: { sessionScoped: true },
+  });
+}

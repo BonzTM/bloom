@@ -37,6 +37,7 @@ func runTrailEngineTests(t *testing.T, pool *sql.DB, driver config.Driver, accou
 	t.Run("OP-1 a refused change leaves none", func(t *testing.T) { testTrailRefusedChange(t, trail) })
 	t.Run("OP-1 a request that was on its way during the upgrade", func(t *testing.T) { testTrailAcrossUpgrade(t, trail) })
 	t.Run("OP-1 the worker names the manager", func(t *testing.T) { testTrailWorker(t, trail) })
+	t.Run("OP-1 a step that goes on has a first and a last time", func(t *testing.T) { testTrailObservation(t, trail) })
 	t.Run("steps go with their request", func(t *testing.T) { testTrailDeletion(t, trail) })
 	t.Run("OP-18 steps of the newer version after a step back", func(t *testing.T) { testTrailLaterVersion(t, trail) })
 	t.Run("requests for one title", func(t *testing.T) { testRequestsForTitle(t, trail) })
@@ -53,6 +54,9 @@ func (f trailFixture) steps(t *testing.T, id string) string {
 	lines := make([]string, 0, len(recorded[id]))
 	for _, step := range recorded[id] {
 		line := fmt.Sprintf("%s %d", step.Name, int(step.At.Sub(f.now).Seconds()))
+		if step.LastAt != nil {
+			line += fmt.Sprintf("-%d", int(step.LastAt.Sub(f.now).Seconds()))
+		}
 		if step.Failure != "" {
 			line += " " + string(step.Failure)
 		}
@@ -157,6 +161,33 @@ func testTrailWorker(t *testing.T, f trailFixture) {
 	f.want(t, id, fmt.Sprintf("requested 0, approved 0, sent 3600 at %[1]s, failed 3600 not_found at %[1]s", manager.Name))
 }
 
+// The media server is down for the night while a title has no download. Then the operator
+// sends the title again.
+func testTrailObservation(t *testing.T, f trailFixture) {
+	t.Helper()
+	ctx, id := t.Context(), f.addRequest(t, f.profile.ID)
+	home := &core.Connection{Kind: core.ConnectionMediaServer, ID: mustID(t), Name: "Home"}
+	see := func(second int, step core.TrailStep) {
+		at := f.now.Add(time.Duration(second) * time.Second)
+		step.At = &at
+		must(t, f.trail.ObserveStep(ctx, id, step))
+	}
+	waits := core.TrailStep{Name: core.StepNoDownload}
+	away := core.TrailStep{Name: core.StepCheckFailed, Failure: core.TrailUnreachable, Connection: home}
+	must(t, f.send(ctx, id, "9", 5))
+	see(10, waits)
+	see(20, away)
+	see(30, away)
+	see(40, waits)
+	see(35, waits) // A slower process is late with what it saw.
+	must(t, errors.Join(f.transition(ctx, id, core.RequestProcessing, core.RequestFailed, 50),
+		f.transition(ctx, id, core.RequestFailed, core.RequestApproved, 60)))
+	must(t, f.send(ctx, id, "10", 70))
+	see(80, waits)
+	f.want(t, id, "requested 0, approved 0, sent 5, no_download 10-40, check_failed 20-30 unreachable at Home, "+
+		"failed 50, approved 60, sent 70, no_download 80")
+}
+
 // An older binary deletes a request without a word about its steps.
 func testTrailDeletion(t *testing.T, f trailFixture) {
 	t.Helper()
@@ -180,7 +211,7 @@ func (f trailFixture) countSteps(t *testing.T) (count int) {
 func testTrailLaterVersion(t *testing.T, f trailFixture) {
 	t.Helper()
 	id := f.addRequest(t, f.profile.ID)
-	for second, step := range []string{"'no_download', ''", "'failed', 'disk_full'"} {
+	for second, step := range []string{"'grabbed', ''", "'failed', 'disk_full'"} {
 		at := f.now.Add(time.Duration(second+1) * time.Second).Format("2006-01-02T15:04:05.000000Z")
 		_, err := f.pool.ExecContext(t.Context(), fmt.Sprintf(
 			"INSERT INTO trail_steps (id, request_id, occurred_at, step, failure) VALUES ('%s', '%s', '%s', %s)", mustID(t), id, at, step))

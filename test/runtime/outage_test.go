@@ -83,7 +83,8 @@ func TestOutage(t *testing.T) {
 		for way, stop := range ways {
 			t.Run(engine+"-"+way, func(t *testing.T) {
 				t.Parallel()
-				s := newOutageSite(ctx, t, engine, engine+"-"+way)
+				// The download manager then answers for availability, so the one that stops holds that up too.
+				s := newOutageSite(ctx, t, engine, engine+"-"+way, "BLOOM_REQUEST_AVAILABILITY_SOURCE=download_manager")
 				s.restarts = engine == databases[0] && way == "hangs"
 				s.stop(ctx, t, stop)
 				s.checkOutage(ctx, t)
@@ -130,12 +131,11 @@ func (s *outageSite) checkOutage(ctx context.Context, t *testing.T) {
 	})
 }
 
-func newOutageSite(ctx context.Context, t *testing.T, engine, name string) *outageSite {
+func newOutageSite(ctx context.Context, t *testing.T, engine, name string, more ...string) *outageSite {
 	t.Helper()
-	// The download manager then answers for availability, so the one that stops holds that up too.
-	s := &outageSite{site: newSite(ctx, t, engine, name, *binary, "BLOOM_REQUEST_AVAILABILITY_SOURCE=download_manager",
-		// The reads open the same invite and the same reset link again and again.
-		"BLOOM_LOGIN_RATE_BURST=1000"), recovered: make(chan struct{})}
+	// The reads open the same invite and the same reset link again and again.
+	more = append(more, "BLOOM_LOGIN_RATE_BURST=1000")
+	s := &outageSite{site: newSite(ctx, t, engine, name, *binary, more...), recovered: make(chan struct{})}
 	var err error
 	if s.other, err = standin.NewManager(ctx, *address, "radarr"); err != nil {
 		t.Fatal(err)

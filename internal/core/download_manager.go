@@ -128,6 +128,21 @@ type DownloadManagerAdapter interface {
 	Queue(ctx context.Context, managerID string, seasons []int) (DownloadProgress, error)
 }
 
+// DownloadQueue has the identifiers of the items with a download. When it is not
+// Complete, an item that is not in it can still have one.
+type DownloadQueue struct {
+	Items    map[string]struct{}
+	Complete bool
+}
+
+// DownloadQueueReader is an optional adapter capability: what has a download, by one read
+// for all items, and whether one item has a file.
+type DownloadQueueReader interface {
+	QueuedItems(ctx context.Context) (DownloadQueue, error)
+	// HasFiles reports whether any file is there, for a series in the given seasons.
+	HasFiles(ctx context.Context, managerID string, seasons []int) (bool, error)
+}
+
 // DownloadManagerReader retrieves encrypted registrations and public pages.
 type DownloadManagerReader interface {
 	GetDownloadManager(ctx context.Context, id string) (DownloadManagerRecord, error)

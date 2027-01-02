@@ -265,10 +265,11 @@ func contactDependencies(
 
 // trailDependency reads trails. It learns which modules have items when the module
 // list is complete.
-func trailDependency(pool *sql.DB, cfg config.Config) (*trail.Service, error) {
+func trailDependency(pool *sql.DB, cfg config.Config) (*trail.Service, core.TrailRecorder, error) {
 	store, err := db.NewTrailStore(pool, cfg.Database.Driver)
 	if err != nil {
-		return nil, fmt.Errorf("build trail store: %w", err)
+		return nil, nil, fmt.Errorf("build trail store: %w", err)
 	}
-	return trail.NewService(store)
+	service, err := trail.NewService(store)
+	return service, store, err
 }

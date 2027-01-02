@@ -11,7 +11,7 @@ import (
 )
 
 const listTrailSteps = `-- name: ListTrailSteps :many
-SELECT request_id, step, occurred_at, failure, connection_kind, connection_id, connection_name
+SELECT request_id, step, occurred_at, last_seen_at, failure, connection_kind, connection_id, connection_name
 FROM trail_steps
 WHERE request_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
 ORDER BY occurred_at DESC, id DESC
@@ -27,6 +27,7 @@ type ListTrailStepsRow struct {
 	RequestID      sql.NullString
 	Step           string
 	OccurredAt     string
+	LastSeenAt     sql.NullString
 	Failure        string
 	ConnectionKind string
 	ConnectionID   string
@@ -46,6 +47,7 @@ func (q *Queries) ListTrailSteps(ctx context.Context, arg ListTrailStepsParams) 
 			&i.RequestID,
 			&i.Step,
 			&i.OccurredAt,
+			&i.LastSeenAt,
 			&i.Failure,
 			&i.ConnectionKind,
 			&i.ConnectionID,

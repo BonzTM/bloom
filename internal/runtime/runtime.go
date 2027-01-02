@@ -191,7 +191,7 @@ func wireServiceDependencies(
 		return serviceWiring{}, err
 	}
 	requests, err := requestDependencies(
-		pool, cfg, metrics, deps.Clock, stores, platform.metadata, platform.mediaServers, requesterUsernames,
+		pool, cfg, metrics, deps.Clock, stores, platform.metadata, platform.mediaServers, requesterUsernames, platform.trailStore,
 		telemetry.NewAuditLogger(auditSink, deps.Clock), logger,
 	)
 	if err != nil {

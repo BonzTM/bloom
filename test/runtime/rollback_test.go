@@ -201,6 +201,7 @@ func (s *site) leaveRequests(ctx context.Context, t *testing.T, state *rollback)
 	if err := s.bloom.Kill(); err != nil {
 		t.Fatal(err)
 	}
+	s.leaveObservation(ctx, t, state.requests[movieFinished])
 }
 
 // checkCalendarBack: an older version has no calendar. It asks TMDB for no dates and

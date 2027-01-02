@@ -60,7 +60,7 @@ func (p requestParts) addHandlers(deps *httpapi.Deps) {
 func requestDependencies(
 	pool *sql.DB, cfg config.Config, metrics *telemetry.PromMetrics, clock core.Clock,
 	stores requestStores, metadataService core.MetadataProvider, mediaServers fulfilment.MediaServerPresence,
-	requesterUsernames requestapp.RequesterUsernameReader, audit *telemetry.AuditLogger, logger *slog.Logger,
+	requesterUsernames requestapp.RequesterUsernameReader, trail core.TrailRecorder, audit *telemetry.AuditLogger, logger *slog.Logger,
 ) (requestParts, error) {
 	cipher, err := secrets.New(cfg.SecretKey.Bytes())
 	if err != nil {
@@ -78,7 +78,7 @@ func requestDependencies(
 	}
 	events := &requestapp.EventBus{}
 	fulfilmentManager, err := buildFulfilmentManager(
-		cfg, stores, managerReader, managerService, metadataService, mediaServers, clock, events, audit, logger,
+		cfg, stores, managerReader, managerService, metadataService, mediaServers, clock, events, trail, audit, logger,
 	)
 	if err != nil {
 		return requestParts{}, err
@@ -157,7 +157,7 @@ func buildFulfilmentManager(
 	cfg config.Config, stores requestStores, registrations fulfilment.ManagerRegistrations,
 	managers *downloadmanager.Service, seriesMetadata fulfilment.SeriesMetadata,
 	mediaServers fulfilment.MediaServerPresence, clock core.Clock, events core.RequestEventPublisher,
-	audit *telemetry.AuditLogger, logger *slog.Logger,
+	trail core.TrailRecorder, audit *telemetry.AuditLogger, logger *slog.Logger,
 ) (*fulfilment.Manager, error) {
 	downloads := fulfilment.DownloadAvailability{Download: managers}
 	availability := fulfilment.Availability(downloads)
@@ -178,7 +178,7 @@ func buildFulfilmentManager(
 	}, fulfilment.Dependencies{
 		Requests: stores.requestReader, Writer: stores.dispatchFinisher, Dispatch: stores.dispatchWriter,
 		AvailabilityRequests: stores.availabilityClaimer, Profiles: stores.profileReader,
-		Download: managers, Managers: registrations, Available: availability, Clock: clock,
+		Download: managers, Queue: managers, Trail: trail, Managers: registrations, Available: availability, Clock: clock,
 		Events: events, Audit: audit, Logger: logger,
 	})
 	if err != nil {
