@@ -267,11 +267,12 @@ func (s *downloadClients) ClaimDownloadClientLogin(ctx context.Context, claim co
 	var err error
 	if s.postgres != nil {
 		claimed, err = s.postgres.ClaimDownloadClientLogin(ctx, postgres.ClaimDownloadClientLoginParams{
-			ID: claim.ID, Revision: claim.Revision, LoginRefused: claim.Refused, ClaimedAt: at, UntilAt: until,
+			ID: claim.ID, Revision: claim.Revision, LoginRefused: claim.Refused, ClaimedAt: at, UntilAt: until, UnrealAt: at.Add(unrealWait),
 		})
 	} else {
 		claimed, err = s.sqlite.ClaimDownloadClientLogin(ctx, sqlite.ClaimDownloadClientLoginParams{
 			ID: claim.ID, Revision: claim.Revision, LoginRefused: boolToInt64(claim.Refused), ClaimedAt: formatSQLiteTime(at), UntilAt: formatSQLiteTime(until),
+			UnrealAt: formatSQLiteTime(at.Add(unrealWait)),
 		})
 	}
 	if err != nil {

@@ -71,9 +71,12 @@ type Querier interface {
 	ClaimDefinitionSource(ctx context.Context, arg ClaimDefinitionSourceParams) (int64, error)
 	ClaimDownload(ctx context.Context, arg ClaimDownloadParams) (int64, error)
 	// Only one caller gets the row, because the first one moves the time. A claim ends at
-	// login_free_at when its process dies.
+	// login_free_at when its process dies. One after unreal_at is longer than any claim: the clock
+	// was set back, such as by a restore on another host.
 	ClaimDownloadClientLogin(ctx context.Context, arg ClaimDownloadClientLoginParams) (int64, error)
-	ClaimDownloadClientLook(ctx context.Context, arg ClaimDownloadClientLookParams) (int64, error)
+	// The number orders the looks of all processes. A next look after unreal_at is later than any
+	// pause: the clock was set back.
+	ClaimDownloadClientLook(ctx context.Context, arg ClaimDownloadClientLookParams) ([]int64, error)
 	ClaimImport(ctx context.Context, arg ClaimImportParams) (int64, error)
 	// Only one caller gets the row, because the first one moves the time. A claim ends at
 	// free_at when its process dies.
@@ -266,8 +269,9 @@ type Querier interface {
 	FinishImport(ctx context.Context, arg FinishImportParams) (int64, error)
 	// A site finishes once. A late answer after the end of its time changes nothing.
 	FinishReleaseSearchSite(ctx context.Context, arg FinishReleaseSearchSiteParams) (int64, error)
-	// A download without an intent has no job, so nobody looks for it.
-	FollowedDownloadClients(ctx context.Context) ([]FollowedDownloadClientsRow, error)
+	// A job can exist after an intent, and after a restore also without one. After Give up, somebody
+	// who waits for it has some time to see it.
+	FollowedDownloadClients(ctx context.Context, givenUpAfter time.Time) ([]FollowedDownloadClientsRow, error)
 	ForbidUsernameMatch(ctx context.Context, arg ForbidUsernameMatchParams) error
 	// A channel that turns alerts off hears nothing more of the open ones, also after it
 	// turned them on again.
@@ -671,9 +675,11 @@ type Querier interface {
 	SetNotificationChannelMessages(ctx context.Context, arg SetNotificationChannelMessagesParams) (int64, error)
 	SetRoleColumnGrants(ctx context.Context, arg SetRoleColumnGrantsParams) error
 	SetSignupHelp(ctx context.Context, arg SetSignupHelpParams) (int64, error)
+	// A turn that ends after unreal_at is longer than any turn: the clock was set back.
 	SettleInterruptedDownloads(ctx context.Context, arg SettleInterruptedDownloadsParams) (int64, error)
 	SettleMediaUserExpiry(ctx context.Context, arg SettleMediaUserExpiryParams) (int64, error)
-	// What waited in a backup can have been sent after it.
+	// What was not sent in a backup can have been sent after it. Restores are counted, because the
+	// clock of the new host can be behind.
 	SettleRestoredDownloads(ctx context.Context, arg SettleRestoredDownloadsParams) (int64, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
 	StartBackupSeries(ctx context.Context, series string) error

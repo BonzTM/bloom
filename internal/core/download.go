@@ -11,6 +11,8 @@ var (
 	ErrDownloadClientInUse = errors.New("the download client has open downloads")
 	// ErrDownloadPhase reports an action that the phase of a download does not allow now.
 	ErrDownloadPhase = errors.New("the download is in another phase")
+	// ErrDownloadOpen reports an open download of the same release at the same client.
+	ErrDownloadOpen = errors.New("another download of the release is open at this client")
 )
 
 // DownloadPhase is what Bloom knows about the one job of a download (ADR 0018).
@@ -76,7 +78,7 @@ type DownloadRelease struct {
 	Size        int64
 	Title       DownloadSubject
 	// SealedRef leads to the file. It never belongs into an answer or a log.
-	SealedRef []byte
+	SealedRef SecretText
 }
 
 // TorrentHashes are the names of a torrent. A hybrid one has both.
@@ -85,6 +87,9 @@ type TorrentHashes struct{ One, Two string }
 // DownloadLook is what the client said about the job the last time. It stays while the
 // client is away.
 type DownloadLook struct {
+	// Number orders the looks at one client. A time cannot, because a restore can move the
+	// records to a host whose clock is behind.
+	Number int64 `json:"-"`
 	// At is when the question was asked. It is zero before the first look.
 	At          time.Time     `json:"-"`
 	State       DownloadState `json:"-"`
@@ -160,7 +165,8 @@ type DownloadWriter interface {
 	// client, it returns that one and false. It returns ErrNotFound without the client, and
 	// ErrDownloadClientChanged when the client has another kind.
 	CreateDownload(ctx context.Context, download Download) (stored Download, created bool, err error)
-	// ReplaceDownload gives up an uncertain one and stores its successor, both or none.
+	// ReplaceDownload gives up an uncertain one and stores its successor, both or none. It
+	// returns ErrDownloadOpen when another download of the release is open.
 	ReplaceDownload(ctx context.Context, next Download) error
 	// GiveUpDownload ends one that waits, is uncertain, or failed.
 	GiveUpDownload(ctx context.Context, id string, at time.Time) error
@@ -195,7 +201,7 @@ type DownloadOutcome struct {
 // DownloadTurns gives each waiting download to one process at a time.
 type DownloadTurns interface {
 	// SettleDownloads makes uncertain what nobody may send: a call whose time is over, and
-	// what waited in a backup that was restored.
+	// what was not sent in a backup that was restored.
 	SettleDownloads(ctx context.Context, at time.Time) (int, error)
 	// DueDownloads lists those that wait for their next try, the oldest first.
 	DueDownloads(ctx context.Context, at time.Time, limit int) ([]Download, error)
@@ -224,9 +230,12 @@ type FollowedClient struct {
 
 // DownloadLooks keeps what the clients say about the jobs.
 type DownloadLooks interface {
-	FollowedClients(ctx context.Context) ([]FollowedClient, error)
-	// ClaimClientLook lets one process ask the client, and returns false for the others.
-	ClaimClientLook(ctx context.Context, clientID string, at, next time.Time) (bool, error)
+	// FollowedClients lists the clients that can have a job. A download that was given up
+	// before givenUpAfter does not count.
+	FollowedClients(ctx context.Context, givenUpAfter time.Time) ([]FollowedClient, error)
+	// ClaimClientLook lets one process ask the client, and returns the number of the look.
+	// The others get 0.
+	ClaimClientLook(ctx context.Context, clientID string, at, next time.Time) (int64, error)
 	// RecordDownloadJob stores a look at the job with a mark. An older look than the stored
 	// one, and a mark that no download of this client has, change nothing.
 	RecordDownloadJob(ctx context.Context, clientID string, mark DownloadMark, jobID string, look DownloadLook) error

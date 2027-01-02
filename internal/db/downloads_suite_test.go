@@ -45,6 +45,9 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download whose process died is uncertain":        testInterruptedDownload,
 		"download that waited in a backup":                testRestoredDownload,
 		"download is given up and sent again":             testGiveUpDownload,
+		"download is not sent again beside an open one":   testReplaceBesideAnOpenOne,
+		"download is looked for after Give up":            testLooksAfterGiveUp,
+		"downloads go on when the clock was set back":     testClockSetBack,
 		"download follows its job from each phase":        testDownloadJobSeen,
 		"download ignores an old look and a broken job":   testDownloadLooks,
 		"download clients are asked while they have some": testFollowedClients,
@@ -75,7 +78,7 @@ func (s *downloadSuite) newDownload(t *testing.T, fingerprint string, at time.Ti
 	return core.Download{
 		ID: mustID(t), ClientID: s.client.ID, ClientKind: s.client.Kind, Category: "tv", Mark: mark, CreatedAt: at,
 		Release: core.DownloadRelease{
-			SiteID: "site", SiteName: "Site Ä", Protocol: core.IndexerTorznab, Fingerprint: fingerprint, Name: "A.Release.2026", Size: 5 << 30, SealedRef: []byte{0, 255, 7},
+			SiteID: "site", SiteName: "Site Ä", Protocol: core.IndexerTorznab, Fingerprint: fingerprint, Name: "A.Release.2026", Size: 5 << 30, SealedRef: core.NewSecretText("\x00\xff\x07"),
 		},
 	}
 }
@@ -122,7 +125,7 @@ func (s *downloadSuite) send(t *testing.T, id string, after time.Duration) core.
 
 func (s *downloadSuite) saw(t *testing.T, download core.Download, after time.Duration, state core.DownloadState) {
 	t.Helper()
-	if err := s.store.RecordDownloadJob(t.Context(), s.client.ID, download.Mark, "job", core.DownloadLook{At: siteStart.Add(after), State: state}); err != nil {
+	if err := s.store.RecordDownloadJob(t.Context(), s.client.ID, download.Mark, "job", core.DownloadLook{Number: int64(after/time.Second) + 1, At: siteStart.Add(after), State: state}); err != nil {
 		t.Fatalf("RecordDownloadJob: %v", err)
 	}
 }
@@ -130,8 +133,8 @@ func (s *downloadSuite) saw(t *testing.T, download core.Download, after time.Dur
 func (s *downloadSuite) assertPhase(t *testing.T, when, id string, want core.DownloadPhase, hasRef bool) core.Download {
 	t.Helper()
 	got := s.get(t, id)
-	if got.Phase != want || (len(got.Release.SealedRef) > 0) != hasRef {
-		t.Errorf("%s: %s with %d bytes of the reference, want %s with one: %t", when, got.Phase, len(got.Release.SealedRef), want, hasRef)
+	if got.Phase != want || (got.Release.SealedRef != core.SecretText{}) != hasRef {
+		t.Errorf("%s: %s with a reference: %t, want %s with one: %t", when, got.Phase, !hasRef, want, hasRef)
 	}
 	return got
 }
@@ -169,7 +172,7 @@ func testInvalidDownload(t *testing.T, s *downloadSuite) {
 	for name, change := range map[string]func(*core.Download){
 		"no mark":           func(d *core.Download) { d.Mark = "" },
 		"no fingerprint":    func(d *core.Download) { d.Release.Fingerprint = "" },
-		"no reference":      func(d *core.Download) { d.Release.SealedRef = nil },
+		"no reference":      func(d *core.Download) { d.Release.SealedRef = core.SecretText{} },
 		"no protocol":       func(d *core.Download) { d.Release.Protocol = "" },
 		"no name":           func(d *core.Download) { d.Release.Name = "" },
 		"a client of no ID": func(d *core.Download) { d.ClientID = "5" },
@@ -417,31 +420,154 @@ func testInterruptedDownload(t *testing.T, s *downloadSuite) {
 	s.assertPhase(t, "a late answer after Give up", ended.ID, core.DownloadGivenUp, false)
 }
 
-// DL-6: what waited in the backup can have been sent after it.
-func testRestoredDownload(t *testing.T, s *downloadSuite) {
+// restore is what the restore of a backup adds, with the clock of the host at that moment.
+func (s *downloadSuite) restore(t *testing.T, at time.Time) {
 	t.Helper()
-	before := s.create(t, "before")
-	restored := siteStart.Add(time.Hour)
-	text := restored.Format("2006-01-02T15:04:05.000000Z")
+	text := at.Format("2006-01-02T15:04:05.000000Z")
 	if _, err := s.pool.ExecContext(t.Context(), "INSERT INTO restores (id, backup_created_at, restored_at) VALUES ('"+mustID(t)+"', '"+text+"', '"+text+"')"); err != nil {
 		t.Fatal(err)
 	}
-	later, _, err := s.store.CreateDownload(t.Context(), s.newDownload(t, "later", restored.Add(time.Second)))
-	if err != nil {
+}
+
+// DL-6: what was not sent in the backup can have been sent after it. The clock of the new host
+// can be behind the one that made the download.
+func testRestoredDownload(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	for name, behind := range map[string]time.Duration{"right": -time.Hour, "30 seconds behind": 30 * time.Second, "a day behind": 24 * time.Hour} {
+		before, sending := s.create(t, "before "+name), s.create(t, "sending "+name)
+		s.send(t, sending.ID, 0)
+		clock := siteStart.Add(-behind)
+		s.restore(t, clock)
+		later, _, err := s.store.CreateDownload(t.Context(), s.newDownload(t, "later "+name, clock.Add(time.Second)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := clock.Add(time.Minute)
+		// A process asks for its turn before anybody settled the restored one.
+		if claimed, err := s.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: before.ID, At: siteStart.Add(time.Hour), Until: siteStart.Add(2 * time.Hour)}); err != nil || claimed {
+			t.Errorf("%s: a turn with a restored download: %t, %v", name, claimed, err)
+		}
+		if settled, err := s.store.SettleDownloads(t.Context(), at); err != nil || settled != 2 {
+			t.Errorf("%s: SettleDownloads = %d, %v", name, settled, err)
+		}
+		for _, one := range []core.Download{before, sending} {
+			if got := s.assertPhase(t, name, one.ID, core.DownloadUnclear, true); got.Reason != core.DownloadReasonRestored {
+				t.Errorf("%s: the reason is %q", name, got.Reason)
+			}
+		}
+		claim := core.DownloadClaim{ID: later.ID, At: at, Until: at.Add(time.Minute)}
+		if claimed, err := s.store.ClaimDownload(t.Context(), claim); err != nil || !claimed {
+			t.Errorf("%s: the turn with one that was made after the restore: %t, %v", name, claimed, err)
+		}
+		// The next restore is of a backup that has this one, which still waited there.
+		s.restore(t, clock)
+		if settled, err := s.store.SettleDownloads(t.Context(), at); err != nil || settled != 1 {
+			t.Errorf("%s: after a second restore, SettleDownloads = %d, %v", name, settled, err)
+		}
+		s.assertPhase(t, name+", restored again", later.ID, core.DownloadUnclear, true)
+	}
+}
+
+// Somebody starts the old job again at the client, while the one that replaced it is uncertain.
+func testReplaceBesideAnOpenOne(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	uncertain := func(id string, after time.Duration) {
+		t.Helper()
+		intent := s.send(t, id, after)
+		if _, err := s.store.SettleDownloads(t.Context(), intent.Until); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := s.create(t, "print")
+	uncertain(first.ID, 0)
+	second := s.newDownload(t, "print", siteStart)
+	second.Replaces = first.ID
+	if err := s.store.ReplaceDownload(t.Context(), second); err != nil {
 		t.Fatal(err)
 	}
-	at := restored.Add(time.Minute)
-	if claimed, err := s.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: before.ID, At: at, Until: at.Add(time.Minute)}); err != nil || claimed {
-		t.Errorf("a turn before anybody settled it: %t, %v", claimed, err)
+	uncertain(second.ID, time.Hour)
+	s.saw(t, first, 2*time.Hour, core.DownloadDownloading)
+	third := s.newDownload(t, "print", siteStart)
+	third.Replaces = second.ID
+	if err := s.store.ReplaceDownload(t.Context(), third); !errors.Is(err, core.ErrDownloadOpen) {
+		t.Errorf("Send again beside a job that downloads: %v", err)
 	}
-	if settled, err := s.store.SettleDownloads(t.Context(), at); err != nil || settled != 1 {
+	s.assertPhase(t, "the uncertain one", second.ID, core.DownloadUnclear, true)
+	if _, err := s.store.GetDownload(t.Context(), third.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("the third one: %v", err)
+	}
+	s.saw(t, first, 3*time.Hour, core.DownloadFailed)
+	if err := s.store.ReplaceDownload(t.Context(), third); err != nil {
+		t.Errorf("Send again after that job failed: %v", err)
+	}
+}
+
+// ADR 0018: a job that is seen wins, also after Give up. So Bloom looks for it some time.
+func testLooksAfterGiveUp(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	given := siteStart.Add(time.Hour)
+	giveUp := func(download core.Download) {
+		t.Helper()
+		if err := s.store.GiveUpDownload(t.Context(), download.ID, given); err != nil {
+			t.Fatal(err)
+		}
+	}
+	followed := func(when string, after time.Time, want int) {
+		t.Helper()
+		if got, err := s.store.FollowedClients(t.Context(), after); err != nil || len(got) != want || want == 1 && got[0].Open {
+			t.Errorf("%s: %+v, %v, want %d", when, got, err, want)
+		}
+	}
+	never := s.create(t, "never sent")
+	giveUp(never)
+	followed("nothing was sent", siteStart, 0)
+	restored := s.create(t, "restored")
+	s.restore(t, siteStart)
+	giveUp(restored) // Before anybody settled it.
+	followed("it waited in a backup", given.Add(-time.Second), 1)
+	followed("its time is over", given, 0)
+	s.saw(t, restored, 2*time.Hour, core.DownloadDownloading)
+	s.assertPhase(t, "its job showed up", restored.ID, core.DownloadFollowing, false)
+}
+
+// A restore can bring the records to a host whose clock is a day behind. Nothing waits for it.
+func testClockSetBack(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	tomorrow := siteStart.Add(24 * time.Hour)
+	waiting, sending, seen := s.create(t, "waiting"), s.create(t, "sending"), s.create(t, "seen")
+	s.claim(t, waiting.ID, 24*time.Hour)
+	s.send(t, sending.ID, 24*time.Hour)
+	number, lookErr := s.store.ClaimClientLook(t.Context(), s.client.ID, tomorrow, tomorrow.Add(5*time.Minute))
+	look := core.DownloadLook{Number: number, At: tomorrow, State: core.DownloadDownloading}
+	login := core.DownloadClientLoginClaim{ID: s.client.ID, Revision: 1, At: tomorrow, Until: tomorrow.Add(time.Minute)}
+	claimed, loginErr := s.clients.ClaimDownloadClientLogin(t.Context(), login)
+	if err := errors.Join(lookErr, loginErr, s.store.RecordDownloadJob(t.Context(), s.client.ID, seen.Mark, "job", look)); err != nil || !claimed {
+		t.Fatal(claimed, err)
+	}
+
+	now := siteStart.Add(time.Minute)
+	if due, err := s.store.DueDownloads(t.Context(), now, 10); err != nil || len(due) != 1 {
+		t.Errorf("%d downloads are due, %v", len(due), err)
+	}
+	s.claim(t, waiting.ID, time.Minute)
+	if settled, err := s.store.SettleDownloads(t.Context(), now); err != nil || settled != 1 {
 		t.Errorf("SettleDownloads = %d, %v", settled, err)
 	}
-	if got := s.assertPhase(t, "a restored one", before.ID, core.DownloadUnclear, true); got.Reason != core.DownloadReasonRestored {
-		t.Errorf("the reason is %q", got.Reason)
+	second, err := s.store.ClaimClientLook(t.Context(), s.client.ID, now, now.Add(time.Minute))
+	if err != nil || second != number+1 {
+		t.Errorf("the next look = %d, %v", second, err)
 	}
-	s.assertPhase(t, "one after the restore", later.ID, core.DownloadWaiting, true)
-	s.claim(t, later.ID, time.Hour+time.Minute)
+	look = core.DownloadLook{Number: second, At: now, State: core.DownloadFinished}
+	if err := s.store.RecordDownloadJob(t.Context(), s.client.ID, seen.Mark, "job", look); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.get(t, seen.ID).Look; got.State != core.DownloadFinished || !got.At.Equal(now) {
+		t.Errorf("the look with the clock of now gave %+v", got)
+	}
+	login.At, login.Until = now, now.Add(time.Minute)
+	if claimed, err := s.clients.ClaimDownloadClientLogin(t.Context(), login); err != nil || !claimed {
+		t.Errorf("the next sign-in: %t, %v", claimed, err)
+	}
 }
 
 func testGiveUpDownload(t *testing.T, s *downloadSuite) {
@@ -530,23 +656,23 @@ func testDownloadLooks(t *testing.T, s *downloadSuite) {
 		}
 	}
 	at := siteStart.Add(time.Hour)
-	full := core.DownloadLook{At: at, State: core.DownloadDownloading, ClientState: "stalledDL", Size: 9, Left: 4, Location: "/data/Zoë"}
+	full := core.DownloadLook{Number: 5, At: at, State: core.DownloadDownloading, ClientState: "stalledDL", Size: 9, Left: 4, Location: "/data/Zoë"}
 	record(mustID(t), download.Mark, "other", full)
 	s.assertPhase(t, "the same mark at another client", download.ID, core.DownloadWaiting, true)
 	record(s.client.ID, "bloom-"+core.DownloadMark(strings.Repeat("a", 26)), "other", full)
 	// qBittorrent gives one job a new ID.
-	record(s.client.ID, download.Mark, "old", core.DownloadLook{At: at.Add(-time.Second), State: core.DownloadQueued})
+	record(s.client.ID, download.Mark, "old", core.DownloadLook{Number: 4, At: at, State: core.DownloadQueued})
 	record(s.client.ID, download.Mark, "new", full)
-	record(s.client.ID, download.Mark, "old", core.DownloadLook{At: at.Add(-time.Minute), State: core.DownloadQueued})
+	record(s.client.ID, download.Mark, "old", core.DownloadLook{Number: 4, At: at, State: core.DownloadQueued})
 	if got := s.get(t, download.ID); got.JobID != "new" || got.Look != full {
 		t.Errorf("after an older look: %s %+v", got.JobID, got.Look)
 	}
-	record(s.client.ID, download.Mark, "", core.DownloadLook{At: at.Add(time.Minute), Skipped: core.DownloadSkipSize})
-	full.At, full.Skipped = at.Add(time.Minute), core.DownloadSkipSize
+	record(s.client.ID, download.Mark, "", core.DownloadLook{Number: 6, At: at.Add(time.Minute), Skipped: core.DownloadSkipSize})
+	full.Number, full.At, full.Skipped = 6, at.Add(time.Minute), core.DownloadSkipSize
 	if got := s.get(t, download.ID); got.JobID != "new" || got.Look != full {
 		t.Errorf("a broken record changed it to %s %+v", got.JobID, got.Look)
 	}
-	if err := s.store.RecordDownloadJob(t.Context(), s.client.ID, download.Mark, "", core.DownloadLook{At: at, State: core.DownloadQueued}); !errors.Is(err, core.ErrInvalidArgument) {
+	if err := s.store.RecordDownloadJob(t.Context(), s.client.ID, download.Mark, "", core.DownloadLook{Number: 7, At: at, State: core.DownloadQueued}); !errors.Is(err, core.ErrInvalidArgument) {
 		t.Errorf("a job without an ID: %v", err)
 	}
 }
@@ -555,7 +681,7 @@ func testFollowedClients(t *testing.T, s *downloadSuite) {
 	t.Helper()
 	assert := func(when string, want ...core.FollowedClient) {
 		t.Helper()
-		if got, err := s.store.FollowedClients(t.Context()); err != nil || !reflect.DeepEqual(got, want) {
+		if got, err := s.store.FollowedClients(t.Context(), siteStart); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, %v, want %+v", when, got, err, want)
 		}
 	}
@@ -568,13 +694,13 @@ func testFollowedClients(t *testing.T, s *downloadSuite) {
 	assert("only a finished one is left", core.FollowedClient{ID: s.client.ID})
 
 	at, next := siteStart, siteStart.Add(10*time.Second)
-	for index, want := range []bool{true, false} {
-		if claimed, err := s.store.ClaimClientLook(t.Context(), s.client.ID, at, next); err != nil || claimed != want {
-			t.Errorf("look %d of two processes: %t, %v", index+1, claimed, err)
+	for index, want := range []int64{1, 0} {
+		if number, err := s.store.ClaimClientLook(t.Context(), s.client.ID, at, next); err != nil || number != want {
+			t.Errorf("look %d of two processes: %d, %v", index+1, number, err)
 		}
 	}
-	if claimed, err := s.store.ClaimClientLook(t.Context(), s.client.ID, next, next.Add(time.Second)); err != nil || !claimed {
-		t.Errorf("the next look: %t, %v", claimed, err)
+	if number, err := s.store.ClaimClientLook(t.Context(), s.client.ID, next, next.Add(time.Second)); err != nil || number != 2 {
+		t.Errorf("the next look: %d, %v", number, err)
 	}
 	if err := s.clients.DeleteDownloadClient(t.Context(), s.client.ID); err != nil {
 		t.Fatal(err)

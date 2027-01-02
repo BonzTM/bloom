@@ -96,10 +96,10 @@ var laterRecords = []string{
 	`INSERT INTO download_clients (id, kind, name, name_key, address, username, category, login_free_at, revision, created_at, updated_at)
 		VALUES ('00000000-0000-4000-8000-0000000000ef', 'nzbget', 'Client "A"', 'client "a"', 'http://10.0.0.5:6789', 'Zoë', 'tv', '2026-03-04T05:06:07.000000Z', 3, '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z')`,
 	`INSERT INTO downloads (id, account_id, client_id, client_kind, client_name, site_id, site_name, protocol, fingerprint, release_name, size, title, sealed_ref, mark,
-		phase, reason, next_try_at, claim_until, intent_at, job_state, look, looked_at, created_at, updated_at)
+		phase, reason, next_try_at, claim_until, intent_at, job_state, look, looked_at, restores_seen, created_at, updated_at)
 		SELECT '00000000-0000-4000-8000-0000000000f0', id, '00000000-0000-4000-8000-0000000000ef', 'nzbget', 'Client "A"', 'site', 'Site "A"', 'newznab', 'print', 'Zoë "1"', 9007199254740993,
 		'{"name":"Zoë"}', '\x00ff', 'bloom-aaaaaaaaaaaaaaaaaaaaaaaaaa', 'uncertain', 'interrupted', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000001Z', '', '{}',
-		NULL, '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z' FROM accounts LIMIT 1`,
+		NULL, 2, '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z' FROM accounts LIMIT 1`,
 	`INSERT INTO indexer_sites (id, protocol, name, name_key, address, searches_per_day, capabilities, revision, called_at, free_at, created_at, updated_at,
 		connection, failures, failed_since, failure_reason, failure_host, wait_until, turned_off_at)
 		VALUES ('00000000-0000-4000-8000-0000000000ee', 'newznab', 'Site "A"', 'site "a"', 'https://site.test/api', 5, '{"Modes":{},"Categories":[2000]}', 3,

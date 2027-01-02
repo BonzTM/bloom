@@ -13,41 +13,72 @@ import (
 
 const claimDownload = `-- name: ClaimDownload :execrows
 UPDATE downloads SET claim_until = $1
-WHERE downloads.id = $2 AND phase = 'waiting' AND next_try_at <= $3 AND claim_until <= $3
-  AND NOT EXISTS (SELECT 1 FROM restores AS r WHERE r.restored_at >= downloads.created_at)
+WHERE downloads.id = $2 AND phase = 'waiting' AND next_try_at <= $3
+  AND (claim_until <= $3 OR claim_until > $4)
+  AND restores_seen = (SELECT COUNT(*) FROM restores)
 `
 
 type ClaimDownloadParams struct {
 	UntilAt   time.Time
 	ID        string
 	ClaimedAt time.Time
+	UnrealAt  time.Time
 }
 
 func (q *Queries) ClaimDownload(ctx context.Context, arg ClaimDownloadParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimDownload, arg.UntilAt, arg.ID, arg.ClaimedAt)
+	result, err := q.db.ExecContext(ctx, claimDownload,
+		arg.UntilAt,
+		arg.ID,
+		arg.ClaimedAt,
+		arg.UnrealAt,
+	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
 }
 
-const claimDownloadClientLook = `-- name: ClaimDownloadClientLook :execrows
-UPDATE download_clients SET next_look_at = $1
-WHERE id = $2 AND next_look_at <= $3
+const claimDownloadClientLook = `-- name: ClaimDownloadClientLook :many
+UPDATE download_clients SET next_look_at = $1, look_number = look_number + 1
+WHERE id = $2 AND (next_look_at <= $3 OR next_look_at > $4)
+RETURNING look_number
 `
 
 type ClaimDownloadClientLookParams struct {
 	NextAt    time.Time
 	ID        string
 	ClaimedAt time.Time
+	UnrealAt  time.Time
 }
 
-func (q *Queries) ClaimDownloadClientLook(ctx context.Context, arg ClaimDownloadClientLookParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimDownloadClientLook, arg.NextAt, arg.ID, arg.ClaimedAt)
+// The number orders the looks of all processes. A next look after unreal_at is later than any
+// pause: the clock was set back.
+func (q *Queries) ClaimDownloadClientLook(ctx context.Context, arg ClaimDownloadClientLookParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, claimDownloadClientLook,
+		arg.NextAt,
+		arg.ID,
+		arg.ClaimedAt,
+		arg.UnrealAt,
+	)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var look_number int64
+		if err := rows.Scan(&look_number); err != nil {
+			return nil, err
+		}
+		items = append(items, look_number)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countOpenDownloads = `-- name: CountOpenDownloads :one
@@ -75,13 +106,13 @@ const createDownload = `-- name: CreateDownload :exec
 INSERT INTO downloads (
     id, account_id, client_id, client_kind, client_name, category, site_id, site_name, protocol,
     fingerprint, release_name, size, title, sealed_ref, mark, replaces, phase, next_try_at,
-    claim_until, created_at, updated_at
+    claim_until, restores_seen, created_at, updated_at
 ) VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8, $9, $10,
     $11, $12, $13, $14, $15,
-    $16, 'waiting', $17, $17, $17,
-    $17
+    $16, 'waiting', $17, $17,
+    (SELECT COUNT(*) FROM restores), $17, $17
 )
 `
 
@@ -133,15 +164,16 @@ SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
-       d.job_id, d.job_state, d.look, d.looked_at, d.created_at, d.updated_at
+       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
-WHERE d.phase = 'waiting' AND d.next_try_at <= $1 AND d.claim_until <= $1
+WHERE d.phase = 'waiting' AND d.next_try_at <= $1 AND (d.claim_until <= $1 OR d.claim_until > $2)
 ORDER BY d.next_try_at, d.id
-LIMIT $2
+LIMIT $3
 `
 
 type DueDownloadsParams struct {
 	DueAt    time.Time
+	UnrealAt time.Time
 	PageSize int32
 }
 
@@ -174,12 +206,13 @@ type DueDownloadsRow struct {
 	JobState    string
 	Look        string
 	LookedAt    sql.NullTime
+	LookNumber  int64
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
 
 func (q *Queries) DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]DueDownloadsRow, error) {
-	rows, err := q.db.QueryContext(ctx, dueDownloads, arg.DueAt, arg.PageSize)
+	rows, err := q.db.QueryContext(ctx, dueDownloads, arg.DueAt, arg.UnrealAt, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -216,6 +249,7 @@ func (q *Queries) DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]D
 			&i.JobState,
 			&i.Look,
 			&i.LookedAt,
+			&i.LookNumber,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -313,7 +347,9 @@ func (q *Queries) EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams
 const followedDownloadClients = `-- name: FollowedDownloadClients :many
 SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed'))) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
 FROM downloads AS d JOIN download_clients AS c ON c.id = d.client_id
-WHERE d.phase IN ('sending', 'uncertain', 'following') OR d.intent_at IS NOT NULL
+WHERE d.phase IN ('sending', 'uncertain', 'following')
+   OR (d.phase = 'given_up' AND d.updated_at > $1
+       AND (d.intent_at IS NOT NULL OR d.restores_seen < (SELECT COUNT(*) FROM restores)))
 GROUP BY c.id
 ORDER BY c.id
 `
@@ -323,9 +359,10 @@ type FollowedDownloadClientsRow struct {
 	HasOpen int32
 }
 
-// A download without an intent has no job, so nobody looks for it.
-func (q *Queries) FollowedDownloadClients(ctx context.Context) ([]FollowedDownloadClientsRow, error) {
-	rows, err := q.db.QueryContext(ctx, followedDownloadClients)
+// A job can exist after an intent, and after a restore also without one. After Give up, somebody
+// who waits for it has some time to see it.
+func (q *Queries) FollowedDownloadClients(ctx context.Context, givenUpAfter time.Time) ([]FollowedDownloadClientsRow, error) {
+	rows, err := q.db.QueryContext(ctx, followedDownloadClients, givenUpAfter)
 	if err != nil {
 		return nil, err
 	}
@@ -352,7 +389,7 @@ SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
-       d.job_id, d.job_state, d.look, d.looked_at, d.created_at, d.updated_at
+       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
 WHERE d.id = $1
 `
@@ -386,6 +423,7 @@ type GetDownloadRow struct {
 	JobState    string
 	Look        string
 	LookedAt    sql.NullTime
+	LookNumber  int64
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -422,6 +460,7 @@ func (q *Queries) GetDownload(ctx context.Context, id string) (GetDownloadRow, e
 		&i.JobState,
 		&i.Look,
 		&i.LookedAt,
+		&i.LookNumber,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -433,7 +472,7 @@ SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
-       d.job_id, d.job_state, d.look, d.looked_at, d.created_at, d.updated_at
+       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
 WHERE d.client_id = $1 AND d.mark = $2
 `
@@ -472,6 +511,7 @@ type GetDownloadByMarkRow struct {
 	JobState    string
 	Look        string
 	LookedAt    sql.NullTime
+	LookNumber  int64
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -508,6 +548,7 @@ func (q *Queries) GetDownloadByMark(ctx context.Context, arg GetDownloadByMarkPa
 		&i.JobState,
 		&i.Look,
 		&i.LookedAt,
+		&i.LookNumber,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -549,7 +590,7 @@ SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client
        CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
-       d.job_id, d.job_state, d.look, d.looked_at, d.created_at, d.updated_at
+       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
 WHERE (CAST($1 AS TEXT) = '' OR d.phase = CAST($1 AS TEXT))
   AND (CAST($2 AS TEXT) = ''
@@ -595,6 +636,7 @@ type ListDownloadsRow struct {
 	JobState    string
 	Look        string
 	LookedAt    sql.NullTime
+	LookNumber  int64
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -637,6 +679,7 @@ func (q *Queries) ListDownloads(ctx context.Context, arg ListDownloadsParams) ([
 			&i.JobState,
 			&i.Look,
 			&i.LookedAt,
+			&i.LookNumber,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -705,19 +748,20 @@ func (q *Queries) OpenDownloadOfRelease(ctx context.Context, arg OpenDownloadOfR
 const recordDownloadJob = `-- name: RecordDownloadJob :execrows
 UPDATE downloads
 SET phase = 'following', reason = '', job_id = $1, job_state = $2, look = $3,
-    looked_at = $4,
-    sealed_ref = CASE WHEN CAST($5 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
-WHERE client_id = $6 AND mark = $7 AND (looked_at IS NULL OR looked_at < $4)
+    looked_at = $4, look_number = $5,
+    sealed_ref = CASE WHEN CAST($6 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
+WHERE client_id = $7 AND mark = $8 AND look_number < $5
 `
 
 type RecordDownloadJobParams struct {
-	JobID    string
-	JobState string
-	Look     string
-	LookedAt sql.NullTime
-	KeepRef  int32
-	ClientID string
-	Mark     string
+	JobID      string
+	JobState   string
+	Look       string
+	LookedAt   sql.NullTime
+	LookNumber int64
+	KeepRef    int32
+	ClientID   string
+	Mark       string
 }
 
 // The job exists, whatever Bloom believed before.
@@ -727,6 +771,7 @@ func (q *Queries) RecordDownloadJob(ctx context.Context, arg RecordDownloadJobPa
 		arg.JobState,
 		arg.Look,
 		arg.LookedAt,
+		arg.LookNumber,
 		arg.KeepRef,
 		arg.ClientID,
 		arg.Mark,
@@ -739,16 +784,18 @@ func (q *Queries) RecordDownloadJob(ctx context.Context, arg RecordDownloadJobPa
 
 const settleInterruptedDownloads = `-- name: SettleInterruptedDownloads :execrows
 UPDATE downloads SET phase = 'uncertain', reason = $1, updated_at = $2
-WHERE phase = 'sending' AND claim_until <= $2
+WHERE phase = 'sending' AND (claim_until <= $2 OR claim_until > $3)
 `
 
 type SettleInterruptedDownloadsParams struct {
 	Reason    string
 	SettledAt time.Time
+	UnrealAt  time.Time
 }
 
+// A turn that ends after unreal_at is longer than any turn: the clock was set back.
 func (q *Queries) SettleInterruptedDownloads(ctx context.Context, arg SettleInterruptedDownloadsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, settleInterruptedDownloads, arg.Reason, arg.SettledAt)
+	result, err := q.db.ExecContext(ctx, settleInterruptedDownloads, arg.Reason, arg.SettledAt, arg.UnrealAt)
 	if err != nil {
 		return 0, err
 	}
@@ -757,7 +804,7 @@ func (q *Queries) SettleInterruptedDownloads(ctx context.Context, arg SettleInte
 
 const settleRestoredDownloads = `-- name: SettleRestoredDownloads :execrows
 UPDATE downloads SET phase = 'uncertain', reason = $1, updated_at = $2
-WHERE phase = 'waiting' AND EXISTS (SELECT 1 FROM restores AS r WHERE r.restored_at >= downloads.created_at)
+WHERE phase IN ('waiting', 'sending') AND restores_seen < (SELECT COUNT(*) FROM restores)
 `
 
 type SettleRestoredDownloadsParams struct {
@@ -765,7 +812,8 @@ type SettleRestoredDownloadsParams struct {
 	SettledAt time.Time
 }
 
-// What waited in a backup can have been sent after it.
+// What was not sent in a backup can have been sent after it. Restores are counted, because the
+// clock of the new host can be behind.
 func (q *Queries) SettleRestoredDownloads(ctx context.Context, arg SettleRestoredDownloadsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, settleRestoredDownloads, arg.Reason, arg.SettledAt)
 	if err != nil {

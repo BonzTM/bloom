@@ -12,19 +12,25 @@ import (
 	"github.com/BonzTM/bloom/internal/db/sqlite"
 )
 
-const maxDueDownloads = 100
+const (
+	maxDueDownloads = 100
+	// unrealWait is longer than every turn, and than the pause between two looks. A record that
+	// waits longer was made while the clock was ahead, such as before a restore on another host.
+	unrealWait = 15 * time.Minute
+)
 
+// SettleDownloads begins with the restored ones, so that they say why they are uncertain.
 func (s *downloads) SettleDownloads(ctx context.Context, at time.Time) (int, error) {
 	at = core.NormalizeTime(at)
 	var interrupted, restored int64
 	var interruptedErr, restoredErr error
 	if s.postgres != nil {
-		interrupted, interruptedErr = s.postgres.SettleInterruptedDownloads(ctx, postgres.SettleInterruptedDownloadsParams{Reason: core.DownloadReasonInterrupted, SettledAt: at})
 		restored, restoredErr = s.postgres.SettleRestoredDownloads(ctx, postgres.SettleRestoredDownloadsParams{Reason: core.DownloadReasonRestored, SettledAt: at})
+		interrupted, interruptedErr = s.postgres.SettleInterruptedDownloads(ctx, postgres.SettleInterruptedDownloadsParams{Reason: core.DownloadReasonInterrupted, SettledAt: at, UnrealAt: at.Add(unrealWait)})
 	} else {
 		text := formatSQLiteTime(at)
-		interrupted, interruptedErr = s.sqlite.SettleInterruptedDownloads(ctx, sqlite.SettleInterruptedDownloadsParams{Reason: core.DownloadReasonInterrupted, SettledAt: text})
 		restored, restoredErr = s.sqlite.SettleRestoredDownloads(ctx, sqlite.SettleRestoredDownloadsParams{Reason: core.DownloadReasonRestored, SettledAt: text})
+		interrupted, interruptedErr = s.sqlite.SettleInterruptedDownloads(ctx, sqlite.SettleInterruptedDownloadsParams{Reason: core.DownloadReasonInterrupted, SettledAt: text, UnrealAt: formatSQLiteTime(at.Add(unrealWait))})
 	}
 	return int(interrupted + restored), wrapDB("settle downloads", errors.Join(interruptedErr, restoredErr))
 }
@@ -35,12 +41,12 @@ func (s *downloads) DueDownloads(ctx context.Context, at time.Time, limit int) (
 		return nil, core.ErrInvalidArgument
 	}
 	if s.postgres != nil {
-		rows, err := s.postgres.DueDownloads(ctx, postgres.DueDownloadsParams{DueAt: core.NormalizeTime(at), PageSize: int32(limit)})
+		rows, err := s.postgres.DueDownloads(ctx, postgres.DueDownloadsParams{DueAt: core.NormalizeTime(at), UnrealAt: core.NormalizeTime(at.Add(unrealWait)), PageSize: int32(limit)})
 		return downloadsOf(operation, rows, err, func(row postgres.DueDownloadsRow) (postgres.GetDownloadRow, error) {
 			return postgres.GetDownloadRow(row), nil
 		})
 	}
-	rows, err := s.sqlite.DueDownloads(ctx, sqlite.DueDownloadsParams{DueAt: formatSQLiteTime(at), PageSize: int64(limit)})
+	rows, err := s.sqlite.DueDownloads(ctx, sqlite.DueDownloadsParams{DueAt: formatSQLiteTime(at), UnrealAt: formatSQLiteTime(at.Add(unrealWait)), PageSize: int64(limit)})
 	return downloadsOf(operation, rows, err, func(row sqlite.DueDownloadsRow) (postgres.GetDownloadRow, error) {
 		return sqliteDownloadRow(sqlite.GetDownloadRow(row))
 	})
@@ -51,9 +57,11 @@ func (s *downloads) ClaimDownload(ctx context.Context, claim core.DownloadClaim)
 	var rows int64
 	var err error
 	if s.postgres != nil {
-		rows, err = s.postgres.ClaimDownload(ctx, postgres.ClaimDownloadParams{ID: claim.ID, ClaimedAt: at, UntilAt: until})
+		rows, err = s.postgres.ClaimDownload(ctx, postgres.ClaimDownloadParams{ID: claim.ID, ClaimedAt: at, UntilAt: until, UnrealAt: at.Add(unrealWait)})
 	} else {
-		rows, err = s.sqlite.ClaimDownload(ctx, sqlite.ClaimDownloadParams{ID: claim.ID, ClaimedAt: formatSQLiteTime(at), UntilAt: formatSQLiteTime(until)})
+		rows, err = s.sqlite.ClaimDownload(ctx, sqlite.ClaimDownloadParams{
+			ID: claim.ID, ClaimedAt: formatSQLiteTime(at), UntilAt: formatSQLiteTime(until), UnrealAt: formatSQLiteTime(at.Add(unrealWait)),
+		})
 	}
 	return rows == 1, wrapDB("claim download", err)
 }
@@ -125,36 +133,44 @@ func (s *downloads) EndDownloadSend(ctx context.Context, intent core.DownloadInt
 	return wrapDB(operation, err)
 }
 
-func (s *downloads) FollowedClients(ctx context.Context) ([]core.FollowedClient, error) {
+func (s *downloads) FollowedClients(ctx context.Context, givenUpAfter time.Time) ([]core.FollowedClient, error) {
 	var followed []core.FollowedClient
 	if s.postgres != nil {
-		rows, err := s.postgres.FollowedDownloadClients(ctx)
+		rows, err := s.postgres.FollowedDownloadClients(ctx, core.NormalizeTime(givenUpAfter))
 		for _, row := range rows {
 			followed = append(followed, core.FollowedClient{ID: row.ID, Open: row.HasOpen != 0})
 		}
 		return followed, wrapDB("list followed download clients", err)
 	}
-	rows, err := s.sqlite.FollowedDownloadClients(ctx)
+	rows, err := s.sqlite.FollowedDownloadClients(ctx, formatSQLiteTime(givenUpAfter))
 	for _, row := range rows {
 		followed = append(followed, core.FollowedClient{ID: row.ID, Open: row.HasOpen != 0})
 	}
 	return followed, wrapDB("list followed download clients", err)
 }
 
-func (s *downloads) ClaimClientLook(ctx context.Context, clientID string, at, next time.Time) (bool, error) {
-	var rows int64
+func (s *downloads) ClaimClientLook(ctx context.Context, clientID string, at, next time.Time) (int64, error) {
+	unreal := at.Add(unrealWait)
+	var numbers []int64
 	var err error
 	if s.postgres != nil {
-		rows, err = s.postgres.ClaimDownloadClientLook(ctx, postgres.ClaimDownloadClientLookParams{ID: clientID, ClaimedAt: core.NormalizeTime(at), NextAt: core.NormalizeTime(next)})
+		numbers, err = s.postgres.ClaimDownloadClientLook(ctx, postgres.ClaimDownloadClientLookParams{
+			ID: clientID, ClaimedAt: core.NormalizeTime(at), NextAt: core.NormalizeTime(next), UnrealAt: core.NormalizeTime(unreal),
+		})
 	} else {
-		rows, err = s.sqlite.ClaimDownloadClientLook(ctx, sqlite.ClaimDownloadClientLookParams{ID: clientID, ClaimedAt: formatSQLiteTime(at), NextAt: formatSQLiteTime(next)})
+		numbers, err = s.sqlite.ClaimDownloadClientLook(ctx, sqlite.ClaimDownloadClientLookParams{
+			ID: clientID, ClaimedAt: formatSQLiteTime(at), NextAt: formatSQLiteTime(next), UnrealAt: formatSQLiteTime(unreal),
+		})
 	}
-	return rows == 1, wrapDB("claim the look at a download client", err)
+	if err != nil || len(numbers) == 0 {
+		return 0, wrapDB("claim the look at a download client", err)
+	}
+	return numbers[0], nil
 }
 
 func (s *downloads) RecordDownloadJob(ctx context.Context, clientID string, mark core.DownloadMark, jobID string, look core.DownloadLook) error {
 	const operation = "record the job of a download"
-	if look.At.IsZero() || (jobID == "" || look.State == "") && look.Skipped == "" {
+	if look.At.IsZero() || look.Number < 1 || (jobID == "" || look.State == "") && look.Skipped == "" {
 		return fmt.Errorf("%s: %w", operation, core.ErrInvalidArgument)
 	}
 	if look.Skipped != "" {
@@ -165,9 +181,9 @@ func (s *downloads) RecordDownloadJob(ctx context.Context, clientID string, mark
 		if err != nil {
 			return err
 		}
-		skipped, at := look.Skipped, look.At
+		now := look
 		look, jobID = before.Look, before.JobID
-		look.Skipped, look.At = skipped, at
+		look.Skipped, look.At, look.Number = now.Skipped, now.At, now.Number
 		if look.State == "" {
 			look.State = core.DownloadUnknown
 		}
@@ -184,11 +200,11 @@ func (s *downloads) recordJob(ctx context.Context, clientID string, mark core.Do
 	var err error
 	if s.postgres != nil {
 		_, err = s.postgres.RecordDownloadJob(ctx, postgres.RecordDownloadJobParams{
-			ClientID: clientID, Mark: string(mark), JobID: jobID, JobState: string(look.State), Look: encoded, LookedAt: postgresNullableTime(&at), KeepRef: boolToInt32(keep),
+			ClientID: clientID, Mark: string(mark), JobID: jobID, JobState: string(look.State), Look: encoded, LookedAt: postgresNullableTime(&at), LookNumber: look.Number, KeepRef: boolToInt32(keep),
 		})
 	} else {
 		_, err = s.sqlite.RecordDownloadJob(ctx, sqlite.RecordDownloadJobParams{
-			ClientID: clientID, Mark: string(mark), JobID: jobID, JobState: string(look.State), Look: encoded, LookedAt: sqliteNullableTime(&at), KeepRef: boolToInt64(keep),
+			ClientID: clientID, Mark: string(mark), JobID: jobID, JobState: string(look.State), Look: encoded, LookedAt: sqliteNullableTime(&at), LookNumber: look.Number, KeepRef: boolToInt64(keep),
 		})
 	}
 	return err

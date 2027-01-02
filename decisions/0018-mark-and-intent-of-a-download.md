@@ -29,11 +29,16 @@ job costs a click.
 3. **Bloom never sends an uncertain download again.** It looks for the mark without an end. A person can
    choose **Send again**, which makes a new download with a new mark, or **Give up**.
 4. **A job that is seen wins.** It makes its download follow it from every phase, also after Give up. A
-   retry therefore has its own mark, and a late job never counts for the wrong download.
+   retry therefore has its own mark, and a late job never counts for the wrong download. After Give up, Bloom
+   looks for the job for 24 hours, and longer while it asks the client about other downloads anyway.
 5. **Every step is one conditional change in the database.** A process claims a download for a limited time,
    and the time of its intent names its call. So a slow process cannot overwrite a newer decision, and two
    processes never make the same call.
-6. **The sealed reference to the file stays while the download can be sent or retried.** It goes away when
+6. **What decides about a send is counted, not timed.** Each download knows how many restores the database had
+   when it was made, and each look at a client has a number. A restore can move the records to a host whose
+   clock is behind, and there an old record would look new. Times only say how long to wait. A wait that is
+   longer than any real one ends at once.
+7. **The sealed reference to the file stays while the download can be sent or retried.** It goes away when
    the job finished, with Give up, and when the site was removed.
 
 ## Consequences
@@ -43,6 +48,8 @@ job costs a click.
 - One open download for a release and a client is kept with a lock on the row of the client, and not
   with a unique index. Somebody can start a failed job again at the client while a newer download is
   open. That is true, so the database must be able to store it.
+- **Send again** is refused while another download of the release is open at that client. Somebody can have started
+  an older job again there.
 - A client cannot be removed while one of its downloads waits or is uncertain, because nobody could find its
   job any more. Downloads that the client has keep its name and their last state.
 - After a restore, each download that waited needs a look at the client, and a decision when its mark is
@@ -55,4 +62,4 @@ job costs a click.
   release.
 - **Make waiting downloads uncertain in the restore command.** A restore is exact
   ([ADR 0014](0014-backup-independent-of-the-database.md)), and a step there can be forgotten by another way
-  to restore. The claim itself looks at the time of the last restore.
+  to restore. The claim itself compares the number of restores.

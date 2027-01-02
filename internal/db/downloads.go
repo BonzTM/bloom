@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -139,7 +140,7 @@ func sqliteDownloadRow(row sqlite.GetDownloadRow) (postgres.GetDownloadRow, erro
 		Protocol: row.Protocol, Fingerprint: row.Fingerprint, ReleaseName: row.ReleaseName, Size: row.Size, Title: row.Title,
 		SealedRef: row.SealedRef, Mark: row.Mark, Replaces: row.Replaces, Phase: row.Phase, Reason: row.Reason, Tries: row.Tries,
 		NextTryAt: next, IntentAt: postgresNullableTime(intent), HashOne: row.HashOne, HashTwo: row.HashTwo,
-		JobID: row.JobID, JobState: row.JobState, Look: row.Look, LookedAt: postgresNullableTime(looked), CreatedAt: created, UpdatedAt: updated,
+		JobID: row.JobID, JobState: row.JobState, Look: row.Look, LookedAt: postgresNullableTime(looked), LookNumber: row.LookNumber, CreatedAt: created, UpdatedAt: updated,
 	}, errors.Join(nextErr, createdErr, updatedErr, intentErr, lookedErr)
 }
 
@@ -149,7 +150,7 @@ func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
 		ClientName: row.ClientName, ClientGone: row.ClientGone != 0, Category: row.Category,
 		Release: core.DownloadRelease{
 			SiteID: row.SiteID, SiteName: row.SiteName, Protocol: core.IndexerProtocol(row.Protocol), Fingerprint: row.Fingerprint,
-			Name: row.ReleaseName, Size: row.Size, SealedRef: row.SealedRef,
+			Name: row.ReleaseName, Size: row.Size, SealedRef: core.NewSecretText(string(row.SealedRef)),
 		},
 		Mark: core.DownloadMark(row.Mark), Replaces: row.Replaces, Phase: core.DownloadPhase(row.Phase), Reason: row.Reason,
 		Tries: int(row.Tries), NextTryAt: core.NormalizeTime(row.NextTryAt), Hashes: core.TorrentHashes{One: row.HashOne, Two: row.HashTwo},
@@ -159,7 +160,7 @@ func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
 	if err != nil {
 		return core.Download{}, fmt.Errorf("read the details of download %s: %w", row.ID, err)
 	}
-	download.Look.State = core.DownloadState(row.JobState)
+	download.Look.State, download.Look.Number = core.DownloadState(row.JobState), row.LookNumber
 	if row.IntentAt.Valid {
 		download.IntentAt = core.NormalizeTime(row.IntentAt.Time)
 	}
@@ -173,7 +174,7 @@ func validDownload(download core.Download) bool {
 	release := download.Release
 	return core.ValidID(download.ID) && core.ValidID(download.ClientID) && download.ClientKind.Valid() && download.Mark.Valid() &&
 		release.SiteID != "" && release.Protocol.Valid() && release.Fingerprint != "" && release.Name != "" && release.Size >= 0 &&
-		len(release.SealedRef) > 0 && !download.CreatedAt.IsZero()
+		release.SealedRef != (core.SecretText{}) && !download.CreatedAt.IsZero()
 }
 
 func (s *downloads) CreateDownload(ctx context.Context, download core.Download) (core.Download, bool, error) {
@@ -233,17 +234,18 @@ func (s *downloads) insert(ctx context.Context, download core.Download) error {
 		return s.postgres.CreateDownload(ctx, postgres.CreateDownloadParams{
 			ID: download.ID, AccountID: nullableText(download.AccountID), ClientID: download.ClientID, ClientKind: string(client.Kind), ClientName: client.Name,
 			Category: download.Category, SiteID: release.SiteID, SiteName: release.SiteName, Protocol: string(release.Protocol), Fingerprint: release.Fingerprint,
-			ReleaseName: release.Name, Size: release.Size, Title: string(title), SealedRef: release.SealedRef, Mark: string(download.Mark), Replaces: download.Replaces, CreatedAt: at,
+			ReleaseName: release.Name, Size: release.Size, Title: string(title), SealedRef: []byte(release.SealedRef.Reveal()), Mark: string(download.Mark), Replaces: download.Replaces, CreatedAt: at,
 		})
 	}
 	return s.sqlite.CreateDownload(ctx, sqlite.CreateDownloadParams{
 		ID: download.ID, AccountID: nullableText(download.AccountID), ClientID: download.ClientID, ClientKind: string(client.Kind), ClientName: client.Name,
 		Category: download.Category, SiteID: release.SiteID, SiteName: release.SiteName, Protocol: string(release.Protocol), Fingerprint: release.Fingerprint,
-		ReleaseName: release.Name, Size: release.Size, Title: string(title), SealedRef: release.SealedRef, Mark: string(download.Mark), Replaces: download.Replaces, CreatedAt: formatSQLiteTime(at),
+		ReleaseName: release.Name, Size: release.Size, Title: string(title), SealedRef: []byte(release.SealedRef.Reveal()), Mark: string(download.Mark), Replaces: download.Replaces, CreatedAt: formatSQLiteTime(at),
 	})
 }
 
-// ReplaceDownload skips the look for an open one: the one that it gives up was open.
+// ReplaceDownload gives up first, because the uncertain one is open itself. Any other one that
+// is open undoes both steps: somebody can have started an older job again at the client.
 func (s *downloads) ReplaceDownload(ctx context.Context, next core.Download) error {
 	const operation = "replace download"
 	if !validDownload(next) || !core.ValidID(next.Replaces) {
@@ -256,6 +258,9 @@ func (s *downloads) ReplaceDownload(ctx context.Context, next core.Download) err
 		}
 		if err != nil {
 			return err
+		}
+		if open, err := tx.openDownload(ctx, next); err != nil || open != "" {
+			return cmp.Or(err, core.ErrDownloadOpen)
 		}
 		return tx.insert(ctx, next)
 	})
