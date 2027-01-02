@@ -158,6 +158,30 @@ type IndexerSiteRecord struct {
 
 	CredentialCiphertext []byte
 	KeyID                string
+
+	// Session is what a check of new settings began, for the connection that they get. It is
+	// nil when the site has none.
+	Session *IndexerSession
+	// KeepsSession says that the session of the connection before goes on. Session is nil then.
+	KeepsSession bool
+}
+
+// IndexerSession is how a site knows the account of Bloom: its cookies, sealed.
+type IndexerSession struct {
+	Sealed []byte
+	// BeganAt is when it began, also after the site has changed a part of it.
+	BeganAt time.Time
+}
+
+// IndexerSessions keeps one session for each site, for all processes.
+type IndexerSessions interface {
+	// IndexerSession returns ErrNotFound when the site has none for this connection.
+	IndexerSession(ctx context.Context, siteID string, connection int64) (IndexerSession, error)
+	// SaveIndexerSession returns ErrIndexerSiteChanged when the site is gone or has another
+	// connection by now.
+	SaveIndexerSession(ctx context.Context, siteID string, connection int64, session IndexerSession) error
+	// DeleteIndexerSession leaves the session of another connection alone.
+	DeleteIndexerSession(ctx context.Context, siteID string, connection int64) error
 }
 
 // IndexerSiteReader reads the sites.

@@ -25,6 +25,7 @@ type Store interface {
 	core.IndexerSiteCalls
 	core.IndexerSiteUses
 	core.IndexerSiteUpdates
+	core.IndexerSessions
 }
 
 type credentialCipher interface {
@@ -104,7 +105,11 @@ func (s *Service) Create(ctx context.Context, settings Settings) (core.IndexerSi
 			return core.IndexerSite{}, err
 		}
 	}
-	record, err := s.checked(ctx, site, entered, s.turnOfNew(site.CallGap()), s.admit)
+	client, err := s.client(site, entered, s.admit)
+	if err != nil {
+		return core.IndexerSite{}, err
+	}
+	record, err := s.checked(ctx, site, entered, client, s.turnOfNew(site.CallGap()))
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
@@ -137,7 +142,7 @@ func (s *Service) Update(ctx context.Context, id string, revision int64, setting
 	}
 	var record core.IndexerSiteRecord
 	if connects {
-		record, err = s.reconnected(ctx, stored.IndexerSite, site, entered)
+		record, err = s.reconnected(ctx, stored, site, entered)
 	} else if _, err = s.client(site, entered, s.admit); err == nil {
 		record, err = s.sealed(site, entered)
 	}
@@ -145,7 +150,13 @@ func (s *Service) Update(ctx context.Context, id string, revision int64, setting
 		return core.IndexerSite{}, err
 	}
 	record.Revision, record.UpdatedAt = revision+1, s.now()
-	if err := s.Store.UpdateIndexerSite(ctx, record, connects); err != nil {
+	store := func(ctx context.Context) error { return s.Store.UpdateIndexerSite(ctx, record, connects) }
+	if record.KeepsSession {
+		err = s.turnOf(stored.IndexerSite, true)(ctx, store) // No call changes the session meanwhile.
+	} else {
+		err = store(ctx)
+	}
+	if err != nil {
 		return core.IndexerSite{}, err
 	}
 	return record.IndexerSite, nil
@@ -174,14 +185,27 @@ func opensRefusedHost(stored, next core.IndexerSite) bool {
 }
 
 // reconnected checks the new connection of a stored site. The old failure ends with it.
-func (s *Service) reconnected(ctx context.Context, stored, next core.IndexerSite, entered credentials) (core.IndexerSiteRecord, error) {
+func (s *Service) reconnected(ctx context.Context, stored core.IndexerSiteRecord, next core.IndexerSite, entered credentials) (core.IndexerSiteRecord, error) {
 	if stored.Off {
 		return core.IndexerSiteRecord{}, core.ErrIndexerSiteOff
 	}
+	client, err := s.client(next, entered, s.admitTo(stored.IndexerSite))
+	if err != nil {
+		return core.IndexerSiteRecord{}, err
+	}
+	keeps, err := s.keepsSession(stored, next, entered)
+	if err != nil {
+		return core.IndexerSiteRecord{}, err
+	}
+	if keeps {
+		// Each call of the check goes on with the session of today, as every other call.
+		client = s.withSession(client, stored.IndexerSite)
+	}
 	// A newer definition can want longer pauses, and its check keeps to them already.
-	takes := stored
+	takes := stored.IndexerSite
 	takes.Definition = next.Definition
-	record, err := s.checked(ctx, next, entered, s.turnOf(takes, true), s.admitTo(stored))
+	record, err := s.checked(ctx, next, entered, client, s.turnOf(takes, true))
+	record.KeepsSession = keeps
 	record.Connection, record.Failure = stored.Connection+1, nil
 	return record, err
 }
@@ -294,19 +318,29 @@ func (s *Service) storedClient(stored core.IndexerSiteRecord) (SiteClient, core.
 		return nil, core.SecretText{}, err
 	}
 	client, err := s.client(stored.IndexerSite, found, s.admitTo(stored.IndexerSite))
-	return client, found.key, err
+	if err != nil {
+		return nil, core.SecretText{}, err
+	}
+	return s.withSession(client, stored.IndexerSite), found.key, nil
 }
 
-// checked calls the site with its new settings, and returns what to store.
-func (s *Service) checked(ctx context.Context, site core.IndexerSite, entered credentials, take turn, admit func(context.Context) error) (core.IndexerSiteRecord, error) {
-	client, err := s.client(site, entered, admit)
-	if err != nil {
-		return core.IndexerSiteRecord{}, err
-	}
+// checked calls the site with its new settings, and returns what to store. A new login begins
+// its session here.
+func (s *Service) checked(ctx context.Context, site core.IndexerSite, entered credentials, client SiteClient, take turn) (core.IndexerSiteRecord, error) {
+	var err error
 	if site.Capabilities, err = s.check(ctx, site.Protocol, client, take); err != nil {
 		return core.IndexerSiteRecord{}, err
 	}
-	return s.sealed(site, entered)
+	record, err := s.sealed(site, entered)
+	keeper, begins := keeperOf(client)
+	if err != nil || !begins {
+		return record, err
+	}
+	session, _, err := keeper.Session()
+	if err == nil && session != nil {
+		record.Session, err = s.sealSession(site, session)
+	}
+	return record, err
 }
 
 // sealed is what to store of a site.

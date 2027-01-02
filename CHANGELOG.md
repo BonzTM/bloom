@@ -381,6 +381,8 @@ contracts) gets an entry here.
   cannot use some of them yet. `POST /api/v1/indexers/sites` adds one that answers in JSON or XML, or
   with web pages, with the key, the password, or the cookie of a browser that its definition asks for.
   Bloom opens the page of a result when only that leads to the file.
+  When a site changes its cookie, Bloom goes on with the new one. Migration 00069 adds two tables. A backup
+  does not have these sessions.
   `indexer_check_failed` has the new reason `needs_cookie`. Migration 00064 adds a table. An older version
   shows these sites as off and does not call them.
 - **Settings → Indexers** adds and changes such a site too. **Add site** has a list that you can

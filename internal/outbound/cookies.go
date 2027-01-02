@@ -181,7 +181,9 @@ func (c *Cookies) put(cookie Cookie, now time.Time) bool {
 		return false
 	}
 	if at >= 0 && c.kept[at].Pasted == "" && c.kept[at].Value == cookie.Value && c.kept[at].Secure == cookie.Secure {
-		c.kept[at].Expires = cookie.Expires // Most sites move it with each answer. That alone is not stored.
+		if movesEnd(c.kept[at].Expires, cookie.Expires, now) {
+			c.kept[at].Expires, c.changed = cookie.Expires, true
+		}
 		return false
 	}
 	next := slices.DeleteFunc(slices.Clone(c.kept), func(one Cookie) bool { return one.isOver(now) })
@@ -195,6 +197,16 @@ func (c *Cookies) put(cookie Cookie, now time.Time) bool {
 	}
 	c.kept, c.changed = next, true
 	return true
+}
+
+// movesEnd tells that the end of a cookie has changed enough to store it. Most sites move it a
+// little with each answer, and storing it each time would be a write for each call. Until the
+// next such move, the stored end counts, which is the earlier one.
+func movesEnd(stored, next, now time.Time) bool {
+	if stored.IsZero() || next.IsZero() || next.Before(stored) {
+		return !next.Equal(stored)
+	}
+	return next.Sub(stored) >= min(time.Hour, stored.Sub(now)/4)
 }
 
 // CookieSecrets returns what of the value of a cookie is a secret: the value and its decoded

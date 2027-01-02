@@ -67,7 +67,7 @@ func (f *fetch) start(ctx context.Context, link string) (core.IndexerFile, error
 	if download == nil {
 		return f.file(ctx, link)
 	}
-	page, err := f.before(ctx)
+	page, err := f.before(ctx, link)
 	if err != nil {
 		return core.IndexerFile{}, err
 	}
@@ -107,7 +107,22 @@ func (f *fetch) start(ctx context.Context, link string) (core.IndexerFile, error
 // only when the hash is in it: a site can send a browser on to another page after it, or
 // refuse a second one for the same result. But when the site refuses the account, or every
 // call for now, the way ends here.
-func (f *fetch) before(ctx context.Context) (outbound.Response, error) {
+//
+// Once answered, it is not made again for the same result: a "thank you" can count at the site.
+// Only a hash in its answer needs it again.
+func (f *fetch) before(ctx context.Context, link string) (outbound.Response, error) {
+	hash := f.site.Definition.Download.InfoHash
+	if f.answeredBefore == link && (hash == nil || !hash.FromBefore) {
+		return outbound.Response{}, nil
+	}
+	answer, err := f.askBefore(ctx)
+	if err == nil {
+		f.answeredBefore = link
+	}
+	return answer, err
+}
+
+func (f *fetch) askBefore(ctx context.Context) (outbound.Response, error) {
 	request, ok, err := f.site.BeforeRequest(ctx, f.run)
 	if err != nil {
 		return outbound.Response{}, fmt.Errorf("build the call before the download: %w", err)

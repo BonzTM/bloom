@@ -89,6 +89,7 @@ func (r *restoreTarget) CheckRestore(ctx context.Context) error { return r.desti
 func (r *restoreTarget) Restore(
 	ctx context.Context, schema core.BackupSchema, restore core.Restore, load func(core.AddRecord) error,
 ) (err error) {
+	schema, load = withoutUnsaved(schema, load)
 	place, err := r.destination.open(ctx, strings.ReplaceAll(restore.ID, "-", ""))
 	if err != nil {
 		return err
@@ -102,6 +103,22 @@ func (r *restoreTarget) Restore(
 		return err
 	}
 	return place.publish(ctx)
+}
+
+// withoutUnsaved leaves out the tables that no backup of this version has. After a step back,
+// an older version does not know them as such, and writes them into its file.
+func withoutUnsaved(schema core.BackupSchema, load func(core.AddRecord) error) (core.BackupSchema, func(core.AddRecord) error) {
+	schema.Tables = slices.DeleteFunc(slices.Clone(schema.Tables), func(table core.BackupTable) bool {
+		return slices.Contains(unsavedTables, table.Name)
+	})
+	return schema, func(add core.AddRecord) error {
+		return load(func(ctx context.Context, table core.BackupTable, values []any) error {
+			if slices.Contains(unsavedTables, table.Name) {
+				return nil
+			}
+			return add(ctx, table, values)
+		})
+	}
 }
 
 // build makes the complete database: the schema of the backup, its records, the upgrade

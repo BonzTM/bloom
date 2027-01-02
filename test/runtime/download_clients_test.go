@@ -395,18 +395,8 @@ func checkClientsAfterReturn(ctx context.Context, t *testing.T, s *site, state *
 	onOlder := slices.ContainsFunc(s.downloadClients.Calls("", ""), func(call standin.Call) bool {
 		return call.At.After(state.backAt) && call.At.Before(state.forwardAt)
 	})
-	if before == nil || onOlder && !olderHasClients(t) {
+	if before == nil || onOlder && !olderHas(t, clientsPath) {
 		t.Errorf("the client was stored: %t, and the older version called it: %t", before != nil, onOlder)
 	}
 	s.do(ctx, t, http.StatusOK, "client-after-return", http.MethodPost, clientsPath+"/"+text(before["id"])+"/test", nil, nil)
-}
-
-// olderHasClients reads the name of the path, because these routes did not write it out at first.
-func olderHasClients(t *testing.T) bool {
-	t.Helper()
-	source, err := os.ReadFile(*routes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return olderHas(t, clientsPath) || strings.Contains(string(source), "path: downloadClientsRoute")
 }

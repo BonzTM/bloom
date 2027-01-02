@@ -24,6 +24,7 @@ type IndexerSiteStore interface {
 	core.IndexerSiteCalls
 	core.IndexerSiteUses
 	core.IndexerSiteUpdates
+	core.IndexerSessions
 }
 
 type indexerSites struct {
@@ -190,7 +191,10 @@ func (s *indexerSites) CreateIndexerSite(ctx context.Context, site core.IndexerS
 			return err
 		}
 		at := core.NormalizeTime(site.CreatedAt)
-		return indexerSiteWriteError("create indexer site", s.addDefinition(ctx, site, at, core.NormalizeTime(at.Add(site.CallGap()))))
+		if err := s.addDefinition(ctx, site, at, core.NormalizeTime(at.Add(site.CallGap()))); err != nil {
+			return indexerSiteWriteError("create indexer site", err)
+		}
+		return s.beginSession(ctx, site)
 	})
 }
 
@@ -238,7 +242,10 @@ func (s *indexerSites) UpdateIndexerSite(ctx context.Context, site core.IndexerS
 		if err := s.updateRow(ctx, site, newConnection); err != nil {
 			return err
 		}
-		return indexerSiteWriteError("update indexer site", s.changeDefinition(ctx, site))
+		if err := s.changeDefinition(ctx, site); err != nil || !newConnection {
+			return indexerSiteWriteError("update indexer site", err)
+		}
+		return s.beginSession(ctx, site)
 	})
 }
 

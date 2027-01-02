@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/outbound"
 )
 
 // Site is a definition with what the operator chose for it.
@@ -304,29 +305,24 @@ func plainCookie(text string) string {
 	return text
 }
 
-// cookieSecrets are the values in a cookie. A page can repeat one of them in a link, without
-// the others. Short ones are no secret, such as a language, or the number of an account.
-func cookieSecrets(text string) []core.SecretText {
-	var secrets []core.SecretText
-	for pair := range strings.SplitSeq(plainCookie(text), ";") {
-		_, value, _ := strings.Cut(pair, "=")
-		value = strings.Trim(strings.TrimSpace(value), `"`)
-		decoded, err := url.PathUnescape(value)
-		for index, each := range []string{value, decoded} {
-			if len(each) >= minCookieSecret && (index == 0 || err == nil && decoded != value) {
-				secrets = append(secrets, core.NewSecretText(each))
-			}
-		}
-	}
-	return secrets
-}
-
-const minCookieSecret = 8
-
 // ByCookie reports whether the site knows the account by the cookie of a browser.
 func (s Site) ByCookie() bool {
 	_, ok := s.Definition.cookieInput()
 	return ok
+}
+
+// PastedCookies are what the operator copied from a browser.
+func (s Site) PastedCookies(ctx context.Context, now time.Time) ([]outbound.Cookie, error) {
+	input, ok := s.Definition.cookieInput()
+	if !ok {
+		return nil, nil
+	}
+	run := Run{Now: now, Values: s.values(core.IndexerQuery{Mode: core.IndexerSearchText}), Encoding: s.Definition.Charset, Budget: NewBudget(maxOutputBytes)}
+	text, err := run.Fill(ctx, input.Value)
+	if err != nil {
+		return nil, fmt.Errorf("cookie: %w", err)
+	}
+	return outbound.PastedCookies(plainCookie(text)), nil
 }
 
 func fillHeaders(ctx context.Context, run Run, from []Input, into http.Header) error {
@@ -417,7 +413,9 @@ func (s Site) Secrets() []core.SecretText {
 		if entered != "" && (setting.Secret() || slices.Contains(s.SecretNames, setting.Name)) {
 			secrets = append(secrets, core.NewSecretText(entered))
 			if s.ByCookie() {
-				secrets = append(secrets, cookieSecrets(entered)...)
+				for _, cookie := range outbound.PastedCookies(plainCookie(entered)) {
+					secrets = append(secrets, outbound.CookieSecrets(cookie.Value)...)
+				}
 			}
 		}
 	}

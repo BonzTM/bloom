@@ -178,6 +178,51 @@ func TestSD5PageThatLeadsElsewhere(t *testing.T) {
 	}
 }
 
+// The same file is asked for once more, after the site had forgotten the session. A "thank you"
+// that it has answered is not sent again: it can count at the site. Another result gets its own.
+func TestRepeatedFileSendsNoSecondThankYou(t *testing.T) {
+	t.Parallel()
+	known := false
+	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/thanks"):
+			write(writer, "welcome")
+		case !known:
+			writer.WriteHeader(http.StatusForbidden)
+		case strings.HasPrefix(r.URL.Path, "/show/"):
+			write(writer, `<a class=first href="/file">get</a>`)
+		default:
+			write(writer, torrent)
+		}
+	})
+	client := quickClient(t, w, cookieSource+"download:\n  before: {path: \"{{ .DownloadUri.AbsoluteUri }}/thanks\", method: post}\n"+twoLinks, func(config *Config) {
+		config.Site.Settings = map[string]string{"cookie": siteCookie}
+	})
+	if calls := client.CallsFor(core.IndexerUseFetch); calls != 3 {
+		t.Errorf("%d calls for a file, want 3", calls)
+	}
+	if _, err := client.Fetch(t.Context(), core.NewSecretText("http://site.test/show/1")); kindOf(err) != core.IndexerNeedsCookie {
+		t.Fatalf("the first time: %v", err)
+	}
+	if calls := client.CallsFor(core.IndexerUseFetch); calls != 2 {
+		t.Errorf("%d calls for the repeat, want 2", calls)
+	}
+	known = true
+	for _, link := range []string{"http://site.test/show/1", "http://site.test/show/2"} {
+		if _, err := client.Fetch(t.Context(), core.NewSecretText(link)); err != nil {
+			t.Errorf("%s: %v", link, err)
+		}
+	}
+	got := w.took()
+	want := []string{
+		"POST site.test/show/1/thanks", "GET site.test/show/1", "GET site.test/show/1", "GET site.test/file",
+		"POST site.test/show/2/thanks", "GET site.test/show/2", "GET site.test/file",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the site got %q, want %q", got, want)
+	}
+}
+
 // A site that says that there were too many calls gets no other one.
 func TestFetchEndsAtALimitOfTheSite(t *testing.T) {
 	t.Parallel()

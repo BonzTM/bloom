@@ -49,7 +49,7 @@ func schemaIsFree(ctx context.Context, from queryer, schema string) error {
 		return fmt.Errorf("look into the database: %w", err)
 	}
 	for _, name := range found {
-		if name[0] == migrationTable || slices.Contains(backupTables, name[0]) {
+		if name[0] == migrationTable || slices.Contains(backupTables, name[0]) || slices.Contains(unsavedTables, name[0]) {
 			return fmt.Errorf("%w: it has the table %s", core.ErrRestoreNotEmpty, name[0])
 		}
 	}

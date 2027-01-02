@@ -34,15 +34,15 @@ func (s *Searches) FetchRelease(ctx context.Context, ref core.ReleaseRef) (core.
 	}
 	var file core.IndexerFile
 	var client SiteClient
+	var call siteCall
 	deadline := time.Now().Add(fetchLimit)
 	err = s.sites.countedCall(ctx, stored.IndexerSite, core.IndexerUseFetch, deadline, func(now core.IndexerSiteRecord) (siteCall, error) {
 		stored = now
-		var call siteCall
 		var clientErr error
 		client, call, clientErr = s.fetchCall(now, link, &file)
 		return call, clientErr
 	})
-	if err = s.sites.settleDoubt(ctx, stored.IndexerSite, client, deadline, false, err); err != nil {
+	if err = s.sites.settleDoubt(ctx, stored.IndexerSite, doubt{client, core.IndexerUseFetch, deadline, false, err, call}); err != nil {
 		return core.IndexerFile{}, s.noteFetchFailure(ctx, stored.IndexerSite, err)
 	}
 	return file, s.noteGoodFile(ctx, stored.IndexerSite)

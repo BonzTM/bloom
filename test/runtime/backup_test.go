@@ -105,6 +105,7 @@ var laterRecords = []string{
 		VALUES ('00000000-0000-4000-8000-0000000000ee', 'newznab', 'Site "A"', 'site "a"', 'https://site.test/api', 5, '{"Modes":{},"Categories":[2000]}', 3,
 		'2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z',
 		4, 2, '2026-03-04T05:06:07.000000Z', 'host_not_allowed', 'files.test', '2026-03-04T05:07:07.000000Z', '2026-03-04T05:08:07.000000Z')`,
+	`INSERT INTO indexer_site_logins (site_id, connection, refused_at) VALUES ('00000000-0000-4000-8000-0000000000ee', 4, '2026-03-04T05:06:07.000000Z')`,
 	`INSERT INTO indexer_helper (singleton, id, address, changed_at) VALUES (1, '00000000-0000-4000-8000-0000000000f1', 'http://10.0.0.5:8191', '2026-03-04T05:06:07.000000Z')`,
 	`INSERT INTO indexer_site_uses (id, site_id, kind, used_at) VALUES ('00000000-0000-4000-8000-0000000000ef', '00000000-0000-4000-8000-0000000000ee', 'search', '2026-03-04T05:06:07.000000Z')`,
 	`INSERT INTO release_searches (id, account_id, query, created_at, ends_at)
@@ -175,6 +176,10 @@ func (s *site) addLaterRecords(ctx context.Context, t *testing.T) {
 	if _, err := pool.ExecContext(ctx, `INSERT INTO indexer_site_definitions (site_id, definition_id, format, version, content, settings, secret_names, turned_off_at, called_at, free_at)
 		VALUES ('00000000-0000-4000-8000-0000000000ee', 'alpha', 11, 'v1', $1, '{"sort":"Größe"}', '["apikey"]', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z')
 		ON CONFLICT DO NOTHING`, []byte("id: alpha")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, `INSERT INTO indexer_site_sessions (site_id, connection, sealed, began_at)
+		VALUES ('00000000-0000-4000-8000-0000000000ee', 1, $1, '2026-03-04T05:06:07.000000Z') ON CONFLICT DO NOTHING`, []byte{0, 1, 255}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := pool.ExecContext(ctx, `INSERT INTO account_email_confirmations (account_id, email, code_hash, expires_at, created_at)
@@ -321,12 +326,22 @@ func undoLater(ctx context.Context, t *testing.T, pool *sql.DB, first, written i
 	}
 }
 
+// unsavedTable is the one that no backup has: a session at a site is a credential that Bloom
+// soon has anew.
+const unsavedTable = "indexer_site_sessions"
+
 func compareDigests(t *testing.T, found, want map[string]records.Digest) {
 	t.Helper()
-	if len(found) != len(want) {
+	if _, saved := found[unsavedTable]; saved || want[unsavedTable].Records == 0 {
+		t.Errorf("the sessions are in the backup: %t, of %d in the database", saved, want[unsavedTable].Records)
+	}
+	if len(found) != len(want)-1 {
 		t.Errorf("%d tables in the backup, %d in the database", len(found), len(want))
 	}
 	for name, digest := range want {
+		if name == unsavedTable {
+			continue
+		}
 		if found[name] != digest {
 			t.Errorf("table %s has %d records in the backup and %d in the database, or other values", name, found[name].Records, digest.Records)
 		}

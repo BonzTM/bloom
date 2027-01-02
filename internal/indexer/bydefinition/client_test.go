@@ -773,8 +773,182 @@ func TestLongCookieGoesToTheSite(t *testing.T) {
 		got = r.Header.Get("Cookie")
 		write(writer, `<a class=logout>Sign out</a>`)
 	}), cookieSource, func(config *Config) { config.Site.Settings = map[string]string{"cookie": long} })
-	if err := client.LookAtLogin(t.Context()); err != nil || got != long {
+	if _, err := client.LookAtLogin(t.Context()); err != nil || got != long {
 		t.Errorf("the site got %d bytes, %v", len(got), err)
+	}
+}
+
+// A site changes its cookie with each answer. The client goes on with the new one, hands it to
+// the next client, and goes back to the one of the operator when the site has forgotten it.
+func TestSiteThatChangesItsCookie(t *testing.T) {
+	t.Parallel()
+	visit, forgotten := 0, false
+	var got []string
+	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		cookie := r.Header.Get("Cookie")
+		got = append(got, r.URL.Path+" "+cookie)
+		if forgotten && cookie != siteCookie {
+			write(writer, `<form><input name=password></form>`)
+			return
+		}
+		visit++
+		writer.Header().Set("Set-Cookie", fmt.Sprintf("pass=visit-%d; Path=/", visit))
+		write(writer, `<a class=logout>Sign out</a><table><tr><td><a class=page href="1">One</a><td><a class=get href="2">get</a></table>`)
+	})
+	first := cookieClient(t, w)
+	if text, changed, err := first.Session(); text != nil || changed || err != nil {
+		t.Errorf("before the first call: %s, %t, %v", text, changed, err)
+	}
+	if _, err := first.Search(t.Context(), text("a")); err != nil {
+		t.Fatal(err)
+	}
+	session, changed, err := first.Session()
+	if err != nil || !changed || !first.HoldsSecret("0123456789abcdef") {
+		t.Fatalf("after it: %s, %t, %v", session, changed, err)
+	}
+	second := cookieClient(t, w)
+	if err = second.UseSession(session); err != nil {
+		t.Fatal(err)
+	}
+	if begun, lookErr := second.LookAtLogin(t.Context()); lookErr != nil || begun {
+		t.Errorf("the next client: %t, %v", begun, lookErr)
+	}
+	forgotten = true
+	if begun, lookErr := second.LookAtLogin(t.Context()); lookErr != nil || !begun {
+		t.Errorf("with the cookie of the operator: %t, %v", begun, lookErr)
+	}
+	want := []string{"/forum/list.php " + siteCookie, "/index.php uid=7; pass=visit-1", "/index.php uid=7; pass=visit-2", "/index.php " + siteCookie}
+	if !slices.Equal(got, want) {
+		t.Errorf("the site got %q, want %q", got, want)
+	}
+	if err = second.UseSession([]byte("no JSON with a secret")); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("a broken session: %v", err)
+	}
+}
+
+// Many sites give each guest a cookie. So a refusal changes the cookies too, and must not
+// begin the look again and again: there is one way back, and only from a changed cookie.
+func TestGuestCookieDoesNotRepeatTheLook(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		session string
+		want    []string
+	}{
+		"with the cookie of the operator": {"", []string{siteCookie}},
+		"with a changed one":              {`[{"name":"pass","value":"changed-12345","path":"/"}]`, []string{"pass=changed-12345", siteCookie}},
+	} {
+		var got []string
+		w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+			got = append(got, r.Header.Get("Cookie"))
+			writer.Header().Set("Set-Cookie", fmt.Sprintf("guest=number-%d-12345", len(got)))
+			write(writer, `<form><input name=password></form>`)
+		})
+		client := newClient(t, w, cookieSource, func(config *Config) {
+			config.Site.Settings, config.CallGap = map[string]string{"cookie": siteCookie}, time.Nanosecond
+		})
+		if test.session != "" {
+			if err := client.UseSession([]byte(test.session)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := client.LookAtLogin(t.Context()); kindOf(err) != core.IndexerNeedsCookie || !slices.Equal(got, test.want) {
+			t.Errorf("%s: %v, and the site got %q, want %q", name, err, got, test.want)
+		}
+		// The cookie of a guest is no session to go on with.
+		if text, _, err := client.Session(); text != nil || err != nil {
+			t.Errorf("%s: the session is %s, %v", name, text, err)
+		}
+	}
+}
+
+// A check can look twice. The way back to the cookie of the operator is there once for all its
+// calls, so a site that changes its cookie and never takes it gets no more than that.
+func TestOneWayBackForAllLooks(t *testing.T) {
+	t.Parallel()
+	var got []string
+	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		cookie := r.Header.Get("Cookie")
+		got = append(got, cookie)
+		writer.Header().Set("Set-Cookie", "pass=changed-12345; Path=/")
+		if cookie == siteCookie {
+			write(writer, `<a class=logout>Sign out</a>`)
+		}
+	})
+	client := newClient(t, w, cookieSource, func(config *Config) {
+		config.Site.Settings, config.CallGap = map[string]string{"cookie": siteCookie}, time.Nanosecond
+	})
+	for look, want := range []core.IndexerErrorKind{"", "", core.IndexerNeedsCookie} {
+		if _, err := client.LookAtLogin(t.Context()); kindOf(err) != want || want == "" && err != nil {
+			t.Errorf("look %d: %v, want %q", look+1, err, want)
+		}
+	}
+	if want := []string{siteCookie, "uid=7; pass=changed-12345", siteCookie, "uid=7; pass=changed-12345"}; !slices.Equal(got, want) {
+		t.Errorf("the site got %q, want %q", got, want)
+	}
+	if client.BeginAgain() {
+		t.Error("there is a second way back")
+	}
+}
+
+// For the try of another definition, a client never gives the session up, whatever the site says.
+func TestClientThatStaysInItsSession(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, func(writer http.ResponseWriter, _ *http.Request) { write(writer, "Welcome, guest") })
+	client := cookieClient(t, w)
+	if err := client.UseSession([]byte(`[{"Name":"pass","Value":"changed-12345","Path":"/"}]`)); err != nil {
+		t.Fatal(err)
+	}
+	client.StayInSession()
+	_, err := client.LookAtLogin(t.Context())
+	text, changed, sessionErr := client.Session()
+	if kindOf(err) != core.IndexerNeedsCookie || sessionErr != nil || changed || !strings.Contains(string(text), "changed-12345") || client.BeginAgain() || len(w.took()) != 1 {
+		t.Errorf("%v, and the session is %q, changed %t", err, text, changed)
+	}
+}
+
+// The site gives a cookie for an hour and renews it with each answer. Two processes use it every
+// minute for three hours, each with what is stored. It never ends, and few calls store it.
+func TestSessionThatTheSiteRenews(t *testing.T) {
+	t.Parallel()
+	refused := 0
+	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		if _, err := r.Cookie("pass"); err != nil {
+			refused++
+			return
+		}
+		http.SetCookie(writer, &http.Cookie{Name: "pass", Value: "changed-12345", Path: "/", MaxAge: 3600})
+		write(writer, `<a class=logout>Sign out</a>`)
+	})
+	clock := testutil.NewFakeClock(testNow)
+	process := func() *Client {
+		return newClient(t, w, cookieSource, func(config *Config) {
+			config.Clock, config.CallGap = clock, time.Nanosecond
+			config.Site.Settings = map[string]string{"cookie": siteCookie, "useragent": "A browser"}
+		})
+	}
+	processes := []*Client{process(), process()}
+	var stored []byte
+	writes := 0
+	for minute := range 3 * 60 {
+		client := processes[minute%2]
+		if err := client.UseSession(stored); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.LookAtLogin(t.Context()); err != nil {
+			t.Fatalf("after %d minutes: %v", minute, err)
+		}
+		text, changed, err := client.Session()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changed {
+			stored = text
+			writes++
+		}
+		clock.Advance(time.Minute)
+	}
+	if refused != 0 || writes > 20 {
+		t.Errorf("%d calls without the cookie, and it was stored %d times in 180 calls", refused, writes)
 	}
 }
 
@@ -794,7 +968,7 @@ func TestSD4SiteWithAnOldCookie(t *testing.T) {
 		},
 	} {
 		client := cookieClient(t, newWorld(t, answer))
-		if err := client.LookAtLogin(t.Context()); !client.LooksAtLogin() || kindOf(err) != core.IndexerNeedsCookie {
+		if _, err := client.LookAtLogin(t.Context()); !client.LooksAtLogin() || kindOf(err) != core.IndexerNeedsCookie {
 			t.Errorf("%s: the look: %v", name, err)
 		}
 		if _, err := client.Capabilities(t.Context()); kindOf(err) != core.IndexerNeedsCookie {
@@ -815,7 +989,7 @@ func TestSD4SiteWithAnOldCookie(t *testing.T) {
 		"a page without end":   {status(http.StatusOK, strings.Repeat("<p>", 200_000)), core.IndexerMalformed},
 		"a page that is large": {status(http.StatusOK, strings.Repeat("x", 11<<20)), core.IndexerTooLarge},
 	} {
-		if err := cookieClient(t, newWorld(t, test.answer)).LookAtLogin(t.Context()); kindOf(err) != test.want {
+		if _, err := cookieClient(t, newWorld(t, test.answer)).LookAtLogin(t.Context()); kindOf(err) != test.want {
 			t.Errorf("%s: %v, want %s", name, err, test.want)
 		}
 	}

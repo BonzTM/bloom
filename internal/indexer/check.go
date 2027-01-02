@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// checkLimit bounds a check with its two calls and the pause between them.
+	// checkLimit bounds a check with its two or three calls and the pauses between them.
 	checkLimit = 30 * time.Second
 	// maxCategories bounds what Bloom keeps of the list of a site.
 	maxCategories = 100
@@ -110,21 +110,31 @@ func ask(ctx context.Context, client SiteClient, take turn) (core.IndexerCapabil
 		return core.IndexerCapabilities{}, core.IndexerResults{}, err
 	}
 	var results core.IndexerResults
-	err = take(ctx, func(ctx context.Context) error {
+	search := func(ctx context.Context) error {
 		var callErr error
 		results, callErr = client.Search(ctx, core.IndexerQuery{Mode: anyMode(offered)})
 		return callErr
-	})
+	}
+	if err = take(ctx, search); kindOf(err) == core.IndexerNeedsCookie {
+		// The first call was a look already, and another one would not fit into the time.
+		err = take(ctx, afterBeginAgain(client, err, search))
+	}
 	return offered, results, err
 }
 
+// capabilities is the first call of a check. A definition without a page for the look makes a
+// search for it, which has the same way back as every other one. The look has its own.
 func capabilities(ctx context.Context, client SiteClient, take turn) (core.IndexerCapabilities, error) {
 	var offered core.IndexerCapabilities
-	err := take(ctx, func(ctx context.Context) error {
+	call := func(ctx context.Context) error {
 		var callErr error
 		offered, callErr = client.Capabilities(ctx)
 		return callErr
-	})
+	}
+	err := take(ctx, call)
+	if _, looks := lookerOf(client); !looks && kindOf(err) == core.IndexerNeedsCookie {
+		err = take(ctx, afterBeginAgain(client, err, call))
+	}
 	if err != nil {
 		return core.IndexerCapabilities{}, err
 	}
