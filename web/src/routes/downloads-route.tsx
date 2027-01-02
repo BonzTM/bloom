@@ -270,6 +270,7 @@ function View({
             hasMore={downloads.hasNextPage}
             loading={downloads.isFetchingNextPage}
             failed={downloads.isFetchNextPageError}
+            refreshing={act.isPending}
             onMore={downloads.fetchNextPage}
           />
         </>

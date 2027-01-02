@@ -15,6 +15,7 @@ import {
   setMockDownloaders,
   setMockModule,
 } from "../mocks/indexer-handlers.js";
+import { createGate } from "../test/gate.js";
 import { renderApp } from "../test/render-app.js";
 import { server } from "../test/server.js";
 
@@ -336,6 +337,52 @@ it("loads more than one page", async () => {
     await screen.findByRole("button", { name: "Load more downloads" }),
   );
   expect(await rowOf(/^Release\.51/u)).toBeVisible();
+});
+
+it("waits with Load more only while the list is read after an action", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads(
+    Array.from({ length: 52 }, (_, index) => mockDownload(index + 1)),
+  );
+  const { queryClient } = renderApp("/downloads");
+  const more = await screen.findByRole("button", {
+    name: "Load more downloads",
+  });
+  let gate = createGate();
+  let reads = 0;
+  // Without an answer, the request goes on to the handler of the list.
+  server.use(
+    http.get(LIST, async () => {
+      reads += 1;
+      await gate.wait;
+    }),
+  );
+  void queryClient.refetchQueries({ queryKey: ["downloaders"] }); // As a poll.
+  await waitFor(() => {
+    expect(reads).toBeGreaterThan(0);
+  });
+  expect(more).toBeEnabled();
+  gate.open();
+  await waitFor(() => {
+    expect(queryClient.isFetching()).toBe(0);
+  });
+
+  gate = createGate();
+  reads = 0;
+  await user.click(screen.getByRole("button", { name: "Give up Release.1" }));
+  await waitFor(() => {
+    expect(reads).toBeGreaterThan(0);
+  });
+  // Loading more now would end this read, and the list would keep what was given up.
+  expect(more).toBeDisabled();
+  gate.open();
+  await waitFor(() => {
+    expect(more).toBeEnabled();
+  });
+  expect(
+    screen.queryByRole("rowheader", { name: /^Release\.1\b/u }),
+  ).toBeNull();
 });
 
 it("reads soon while something moves, and less often otherwise", () => {
