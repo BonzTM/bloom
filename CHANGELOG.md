@@ -393,6 +393,9 @@ contracts) gets an entry here.
   only when the client is ready. This needs the new permission `downloads.manage`, and sending also
   `releases.search`. Migration 00065 gives it to the `owner` role only. Migration 00063 adds the downloads.
   Each send, second send, and end is in the security log as `download.send`, `.send_again`, or `.give_up`.
+- **Find releases** has **Send to** beside each result, for accounts with `downloads.manage`. One click sends the
+  release to the download client, and with several clients Bloom asks which one
+  ([guide](docs/download-clients.md#send-a-release)).
 - **Downloads** shows everything that Bloom sent, with its state at the client, and apart from the rest what needs
   a person. There you can give a download up, or send an uncertain one again. It needs `downloads.manage`
   ([guide](docs/download-clients.md#follow-the-downloads)). `GET /api/v1/downloaders/downloads` has the new filter

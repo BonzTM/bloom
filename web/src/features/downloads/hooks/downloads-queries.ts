@@ -13,7 +13,7 @@ import type {
 import { useDownloadsApi } from "../downloads-context.js";
 
 // The first part is the name of the module, so a switch of it forgets the list.
-const downloadsKey = (accountId: string) =>
+export const downloadsKey = (accountId: string) =>
   ["downloaders", "downloads", accountId] as const;
 
 const MOVING_MS = 5_000;

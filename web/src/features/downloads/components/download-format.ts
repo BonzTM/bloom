@@ -128,6 +128,31 @@ function uncertainText(reason: string, client: string): string {
     : `${client} gave no clear answer, so it can have it.`;
 }
 
+export function describeSendError(error: unknown, client: string): string {
+  if (error instanceof ApiError) {
+    if (error.fields.some(({ field }) => field === "client_id")) {
+      return `${client} does not take this kind of release.`;
+    }
+    switch (error.code) {
+      case "search_expired":
+        return "This result is from yesterday. Search again.";
+      case "not_found":
+        return `This result or ${client} is not there any more. Search again.`;
+      case "module_disabled":
+        return "Downloaders was turned off in the meantime, so nothing was sent.";
+      case undefined:
+      default:
+        break;
+    }
+  }
+  const noAnswer =
+    !(error instanceof ApiError) ||
+    error.kind === "network" ||
+    error.kind === "aborted";
+  const text = `${noAnswer ? "No answer came." : "That did not work."} Try again: the same release is not sent twice.`;
+  return noAnswer ? text : (describeAuthorityError(error, text) ?? text);
+}
+
 export function describeActionError(
   error: unknown,
   { client }: Pick<Download, "client">,

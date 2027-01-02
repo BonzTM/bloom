@@ -75,6 +75,23 @@ export const downloadsPageSchema = z.object({
 
 export type DownloadsPage = z.output<typeof downloadsPageSchema>;
 
+export const targetsPageSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        name: z.string(),
+        protocol: indexerProtocolSchema,
+      }),
+    )
+    .max(100),
+});
+
+// A client that a release can go to.
+export type DownloadTarget = z.output<
+  typeof targetsPageSchema
+>["items"][number];
+
 export const DOWNLOAD_VIEWS = ["attention", "running", "ended"] as const;
 
 export type DownloadView = (typeof DOWNLOAD_VIEWS)[number];

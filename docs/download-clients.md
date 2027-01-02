@@ -1,8 +1,8 @@
 # Download clients
 
 Download clients are the programs that download files: SABnzbd, NZBGet, and qBittorrent. Bloom keeps
-the ones that you have, watches whether they work, and sends them releases from a search. To send one, use
-[the API](api.md#send-a-release-to-a-download-client) for now. [Downloads](#follow-the-downloads) shows what came of it.
+the ones that you have, watches whether they work, and sends them releases from a search. You
+[send a release](#send-a-release) from the results of a search, and [Downloads](#follow-the-downloads) shows what came of it.
 
 You need `admin.settings` to add and change clients, and `downloads.manage` to follow the downloads.
 
@@ -63,6 +63,22 @@ NZBGet cannot pass on an emoji in the name of a category. Give the category anot
 - **Remove** also deletes the password or key in Bloom. The client and its jobs go on.
 
 Bloom never shows a stored password or key.
+
+## Send a release
+
+You need `downloads.manage` and `releases.search` for this.
+
+1. Open [**Find releases**](indexers.md#find-releases), or choose it on the page of a movie or a series.
+2. Choose **Send to** beside a result. When several clients take this kind of release, Bloom asks which one.
+
+- SABnzbd and NZBGet take NZB files, and qBittorrent takes torrents. Above the results, Bloom says when you have no
+  client for some of them.
+- Bloom adds the download at once and sends it then. Choose **See it** to follow it.
+- A second click for the same release and client sends nothing new while the first download is open. When it has ended,
+  the release is sent again.
+- Each file counts for the daily limit of files of the site.
+
+Scripts can use [the API](api.md#send-a-release-to-a-download-client).
 
 ## Follow the downloads
 

@@ -10,9 +10,12 @@ import { releaseKind, sizeText } from "./release-format.js";
 export function ReleasesTable({
   releases,
   save,
+  send,
 }: Readonly<{
   releases: readonly Release[];
   save: ReturnType<typeof useSaveRelease>;
+  // What sends one to a download client, for somebody who may.
+  send?: ((release: Release) => ReactNode) | undefined;
 }>): ReactNode {
   return (
     <div
@@ -30,6 +33,7 @@ export function ReleasesTable({
             <th scope="col">Size</th>
             <th scope="col">Listed</th>
             <th scope="col">Seeders</th>
+            {send === undefined ? null : <th scope="col">Send</th>}
             <th scope="col">File</th>
           </tr>
         </thead>
@@ -60,6 +64,11 @@ export function ReleasesTable({
                   ? "–"
                   : (release.seeders?.toLocaleString("en") ?? "Not known")}
               </td>
+              {send === undefined ? null : (
+                <td data-label="Send" className="release-file">
+                  {send(release)}
+                </td>
+              )}
               <td data-label="File" className="release-file">
                 <SaveRelease release={release} save={save} />
               </td>
