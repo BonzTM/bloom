@@ -195,37 +195,44 @@ func (s *downloads) RecordDownloadJob(ctx context.Context, clientID string, mark
 		return fmt.Errorf("%s: %w", operation, core.ErrInvalidArgument)
 	}
 	if look.Skipped != "" {
-		before, err := s.downloadByMark(ctx, clientID, mark)
-		if errors.Is(err, core.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		now := look
-		look, jobID = before.Look, before.JobID
-		look.Skipped, look.At, look.Number = now.Skipped, now.At, now.Number
-		if look.State == "" {
-			look.State = core.DownloadUnknown
-		}
+		return wrapDB(operation, s.recordSkipped(ctx, clientID, mark, look, func() {}))
 	}
-	encoded, err := json.Marshal(look)
-	if err != nil {
-		return fmt.Errorf("%s: %w", operation, err)
-	}
-	return wrapDB(operation, s.recordJob(ctx, clientID, mark, jobID, string(encoded), look))
+	return wrapDB(operation, s.recordJob(ctx, clientID, mark, jobID, look, look.Number-1))
 }
 
-func (s *downloads) recordJob(ctx context.Context, clientID string, mark core.DownloadMark, jobID, encoded string, look core.DownloadLook) error {
+// recordSkipped keeps what the last full look said. between runs after that is read, for a test.
+func (s *downloads) recordSkipped(ctx context.Context, clientID string, mark core.DownloadMark, now core.DownloadLook, between func()) error {
+	before, err := s.downloadByMark(ctx, clientID, mark)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	if err != nil || before.Look.Number >= now.Number {
+		return err
+	}
+	between()
+	look := before.Look
+	look.Skipped, look.At, look.Number = now.Skipped, now.At, now.Number
+	if look.State == "" {
+		look.State = core.DownloadUnknown
+	}
+	return s.recordJob(ctx, clientID, mark, before.JobID, look, before.Look.Number)
+}
+
+// recordJob changes nothing when the stored look has a higher number than replaces. For a full
+// look, that is every older one. A skipped one must find the look that it read.
+func (s *downloads) recordJob(ctx context.Context, clientID string, mark core.DownloadMark, jobID string, look core.DownloadLook, replaces int64) error {
+	encoded, err := json.Marshal(look)
+	if err != nil {
+		return err
+	}
 	at, keep := core.NormalizeTime(look.At), core.KeepsReleaseRef(core.DownloadFollowing, look.State)
-	var err error
 	if s.postgres != nil {
 		_, err = s.postgres.RecordDownloadJob(ctx, postgres.RecordDownloadJobParams{
-			ClientID: clientID, Mark: string(mark), JobID: jobID, JobState: string(look.State), Look: encoded, LookedAt: postgresNullableTime(&at), LookNumber: look.Number, KeepRef: boolToInt32(keep),
+			ClientID: clientID, Mark: string(mark), JobID: jobID, JobState: string(look.State), Look: string(encoded), LookedAt: postgresNullableTime(&at), LookNumber: look.Number, Replaces: replaces, KeepRef: boolToInt32(keep),
 		})
 	} else {
 		_, err = s.sqlite.RecordDownloadJob(ctx, sqlite.RecordDownloadJobParams{
-			ClientID: clientID, Mark: string(mark), JobID: jobID, JobState: string(look.State), Look: encoded, LookedAt: sqliteNullableTime(&at), LookNumber: look.Number, KeepRef: boolToInt64(keep),
+			ClientID: clientID, Mark: string(mark), JobID: jobID, JobState: string(look.State), Look: string(encoded), LookedAt: sqliteNullableTime(&at), LookNumber: look.Number, Replaces: replaces, KeepRef: boolToInt64(keep),
 		})
 	}
 	return err

@@ -149,7 +149,7 @@ UPDATE downloads
 SET phase = 'following', reason = '', job_id = sqlc.arg(job_id), job_state = sqlc.arg(job_state), look = sqlc.arg(look),
     looked_at = sqlc.narg(looked_at), look_number = sqlc.arg(look_number),
     sealed_ref = CASE WHEN CAST(sqlc.arg(keep_ref) AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
-WHERE client_id = sqlc.arg(client_id) AND mark = sqlc.arg(mark) AND look_number < sqlc.arg(look_number);
+WHERE client_id = sqlc.arg(client_id) AND mark = sqlc.arg(mark) AND look_number <= sqlc.arg(replaces);
 
 -- name: GetDownloadByMark :one
 SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,

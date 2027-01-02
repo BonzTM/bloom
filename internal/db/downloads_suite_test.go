@@ -764,6 +764,15 @@ func testDownloadLooks(t *testing.T, s *downloadSuite) {
 	if got := s.get(t, download.ID); got.JobID != "new" || got.Look != full {
 		t.Errorf("a broken record changed it to %s %+v", got.JobID, got.Look)
 	}
+	// Another process stores a full look, while this one is between reading and writing.
+	newer := core.DownloadLook{Number: 7, At: at.Add(2 * time.Minute), State: core.DownloadFailed, Failure: "missing articles"}
+	skipped := core.DownloadLook{Number: 8, At: at.Add(3 * time.Minute), Skipped: core.DownloadSkipSize}
+	if err := db.RecordSkippedLook(t.Context(), s.store, s.client.ID, download.Mark, skipped, func() { record(s.client.ID, download.Mark, "newer", newer) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.get(t, download.ID); got.JobID != "newer" || got.Look != newer {
+		t.Errorf("a skipped look overwrote a full one: %s %+v", got.JobID, got.Look)
+	}
 	if err := s.store.RecordDownloadJob(t.Context(), s.client.ID, download.Mark, "", core.DownloadLook{Number: 7, At: at, State: core.DownloadQueued}); !errors.Is(err, core.ErrInvalidArgument) {
 		t.Errorf("a job without an ID: %v", err)
 	}

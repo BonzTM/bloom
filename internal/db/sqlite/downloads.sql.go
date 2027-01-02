@@ -707,7 +707,7 @@ UPDATE downloads
 SET phase = 'following', reason = '', job_id = ?1, job_state = ?2, look = ?3,
     looked_at = ?4, look_number = ?5,
     sealed_ref = CASE WHEN CAST(?6 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
-WHERE client_id = ?7 AND mark = ?8 AND look_number < ?5
+WHERE client_id = ?7 AND mark = ?8 AND look_number <= ?9
 `
 
 type RecordDownloadJobParams struct {
@@ -719,6 +719,7 @@ type RecordDownloadJobParams struct {
 	KeepRef    int64
 	ClientID   string
 	Mark       string
+	Replaces   int64
 }
 
 // The job exists, whatever Bloom believed before.
@@ -732,6 +733,7 @@ func (q *Queries) RecordDownloadJob(ctx context.Context, arg RecordDownloadJobPa
 		arg.KeepRef,
 		arg.ClientID,
 		arg.Mark,
+		arg.Replaces,
 	)
 	if err != nil {
 		return 0, err
