@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -63,6 +64,8 @@ func startRuntimeWorkers(
 	media mediaConnectionCloser, pool *sql.DB,
 	tp tracerLifecycle, logger *slog.Logger, grace time.Duration, listenerReady func(net.Addr),
 ) {
+	var working sync.WaitGroup
+	working.Add(len(workers))
 	g.Go(func() error {
 		srv.SetReady(true)
 		logger.Info("http listening", "addr", listener.Addr().String())
@@ -77,10 +80,11 @@ func startRuntimeWorkers(
 	})
 	g.Go(func() error {
 		<-ctx.Done()
-		return shutdown(srv, oidcProvider, playbackManager, media, pool, tp, logger, grace)
+		return shutdown(srv, oidcProvider, playbackManager, &working, media, pool, tp, logger, grace)
 	})
 	for _, worker := range workers {
 		g.Go(func() error {
+			defer working.Done()
 			<-serving
 			return worker.named(worker.run(ctx))
 		})

@@ -139,7 +139,9 @@ Bloom stores each message before it sends it, so a restart loses nothing. It tri
 keeps them for 30 days. An own email that fails does not count for **Degraded**, because the
 fault can be one person's mailbox.
 
-A message can arrive twice when Bloom stops at the wrong moment.
+A message can arrive twice when Bloom does not learn whether the channel took it: the channel
+gave no clear answer, or Bloom crashed or was killed. An ordinary stop waits for the answer, for
+up to 5 seconds. Both copies have the same delivery ID.
 
 ### Receive webhooks
 

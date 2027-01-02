@@ -68,6 +68,7 @@ func runAlertSuite(t *testing.T, database func(*testing.T) config.DatabaseConfig
 		{"alerts off and on during a slow send", alertOffAndOnDuringSend},
 		{"quiet hours", alertQuietHours},
 		{"restart right after an answer", alertRestartAfterAnswer},
+		{"stop while a channel does not answer", alertStopWithADeadChannel},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			cfg := database(t)
@@ -108,6 +109,7 @@ type alertRig struct {
 	away     time.Duration // the channel is overloaded and asks to come back after this time
 	sending  func()        // what happens while a slow channel has the next message, before it fails
 	answered func()        // what happens when the channel has just taken the next message
+	hangs    bool          // the channel takes the message and never answers
 	cancel   func()        // tells the last started process to stop
 }
 
@@ -174,13 +176,17 @@ type alertChannelEnd struct {
 
 func (alertChannelEnd) Kind() core.NotificationKind { return core.NotificationKindWebhook }
 func (alertChannelEnd) Probe(context.Context) error { return nil }
-func (c alertChannelEnd) Send(_ context.Context, message core.RenderedNotification) error {
+func (c alertChannelEnd) Send(ctx context.Context, message core.RenderedNotification) error {
 	c.rig.mu.Lock()
-	sending, away := c.rig.sending, c.rig.away
+	sending, away, hangs := c.rig.sending, c.rig.away, c.rig.hangs
 	c.rig.sending = nil
 	c.rig.mu.Unlock()
 	if sending != nil {
 		sending()
+	}
+	if hangs {
+		<-ctx.Done()
+		return &core.NotificationError{Kind: core.NotificationUnavailable, Operation: "send", Retryable: true, Err: ctx.Err()}
 	}
 	if sending != nil || away > 0 {
 		return &core.NotificationError{Kind: core.NotificationUnavailable, Operation: "send", Retryable: true, RetryAfter: away}
@@ -613,6 +619,29 @@ func alertRestartAfterAnswer(r *alertRig) {
 	defer r.start(&movedClock{})()
 	time.Sleep(5 * time.Minute)
 	r.want("no second copy after a clear answer", "wants opened")
+}
+
+// alertStopWithADeadChannel: Docker kills a container 10 seconds after it asked it to stop.
+func alertStopWithADeadChannel(r *alertRig) {
+	stop := r.start(&movedClock{})
+	took := make(chan time.Duration, 1)
+	r.set(func() {
+		r.hangs = true
+		r.sending = func() {
+			began := time.Now()
+			go func() { stop(); took <- time.Since(began) }()
+		}
+	})
+	r.breaks()
+	time.Sleep(12 * time.Minute)
+	select {
+	case took := <-took:
+		if took < time.Second || took > 8*time.Second {
+			r.Errorf("the workers took %s to end, want the wait for the channel and at most 8 seconds", took)
+		}
+	default:
+		r.Error("the workers did not end")
+	}
 }
 
 // alertQuietHours counts the writes: each one moves the watch.

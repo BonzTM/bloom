@@ -40,6 +40,9 @@ It starts the binary against the stand-ins in `test/runtime/standin/`, sets ever
 
 At the same time, one of two Radarr stand-ins stops, once by refusing connections and once by never answering, and then works again. The run shows that only its connection fails and since when, that the other one still takes requests, and that the failure clears in the same running Bloom. One of the outages also has a restart. From the stop until the recovery, it reads `/readyz`, every address of the web app and every GET route.
 
+It also restarts Bloom while a slow channel takes a message, and while the database is busy with
+the answer of a channel. Each message must arrive once.
+
 It also signs people up at a media server that is slow, refuses, or answers after Bloom gave up, and kills Bloom during three signups. Meanwhile everybody else must still be able to sign in, and no invite may make more people than it allows. A killed signup is settled after two minutes, and the run waits for the clock. `--upgrade` leaves such signups to the older version.
 
 The short outage ends when its checks are done, after about a minute. It proves each result, but not that they hold for 2 minutes. Run `--outage` after a change to `internal/connection`, `internal/fulfilment` or the client of a download manager. A new GET route needs a path or a reason in `test/runtime/pages/pages.go`, and `make verify` says so.

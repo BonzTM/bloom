@@ -119,8 +119,8 @@ in the order in which the areas need each other.
   the configured scheme, host, and port only, and keeps the address of a call out of errors and
   traces. An upload goes to that address only, once and without redirects, and its error says whether
   the service can have got it. Media servers, Radarr, and Sonarr have their own, older check.
-- **Shutdown has one time limit.** Bloom finishes open requests, stops the workers, and
-  then closes connections and the database.
+- **Shutdown has one time limit.** Bloom finishes open requests, waits for the workers, and
+  then closes the database. A worker can store a last result after its context has ended.
 
 The [decisions](../decisions/) give the reasons. [AGENTS.md](../AGENTS.md) lists the rules
 for changes.

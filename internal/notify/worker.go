@@ -20,7 +20,10 @@ const (
 	defaultRetentionBatch  = 500
 	// recordLimit is how long the result of a sent message can take to store, also after
 	// Bloom was told to stop.
-	recordLimit = 5 * time.Second
+	recordLimit = 3 * time.Second
+	// stopLimit is how long a message that is under way can go on after that. With
+	// recordLimit it stays below 10 seconds, after which Docker kills a container.
+	stopLimit = 5 * time.Second
 )
 
 // ChannelResolver resolves a channel for one claimed delivery.
@@ -259,9 +262,29 @@ func (w *Worker) send(
 			return errLeaseLost
 		}
 	}
-	sendCtx, cancel := context.WithTimeout(ctx, w.config.SendTimeout)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	sendCtx, cancel := w.sendContext(ctx)
 	defer cancel()
 	return channel.Send(sendCtx, message)
+}
+
+// sendContext lets a message that is under way wait for its answer for a while when Bloom
+// stops. The channel can have it already, and would get it again after the restart.
+func (w *Worker) sendContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), w.config.SendTimeout)
+	forget := context.AfterFunc(ctx, func() {
+		select {
+		case <-time.After(stopLimit):
+			cancel()
+		case <-sendCtx.Done():
+		}
+	})
+	return sendCtx, func() {
+		forget()
+		cancel()
+	}
 }
 
 func (w *Worker) fail(ctx context.Context, delivery core.NotificationDelivery, cause error) error {

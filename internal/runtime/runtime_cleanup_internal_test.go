@@ -241,7 +241,7 @@ func TestRuntimeShutdownWaitsForAdmittedHandlerBeforeClosingDependencies(t *test
 	tracer := &recordingTracer{order: order}
 	fixture := startBlockingServer(t, pool)
 	<-fixture.handlerStarted
-	phases := runtimeShutdownPhases(fixture.server, provider, playbackManager, media, pool, tracer)
+	phases := runtimeShutdownPhases(fixture.server, provider, playbackManager, &sync.WaitGroup{}, media, pool, tracer)
 	forced := make(chan struct{})
 	drainFailure := errors.New("forced drain failure")
 	realDrain, realForceClose := phases.drainHTTP, phases.forceCloseHTTP
