@@ -48,12 +48,21 @@ export class ApiClient {
     schema: S,
     options: RequestOptions = {},
   ): Promise<output<S>> {
+    return (await this.requestAnswer(path, schema, options)).body;
+  }
+
+  // As requestJson, for a call whose status says something that its body does not.
+  async requestAnswer<S extends ZodType>(
+    path: string,
+    schema: S,
+    options: RequestOptions = {},
+  ): Promise<Readonly<{ status: number; body: output<S> }>> {
     const response = await this.#request(path, options);
     assertJsonContentType(response);
     const text = await readBoundedBody(response, options.maxResponseBytes);
     try {
       const body: unknown = JSON.parse(text);
-      return schema.parse(body);
+      return { status: response.status, body: schema.parse(body) };
     } catch (error: unknown) {
       throw new ApiError(
         "invalid-response",

@@ -90,7 +90,7 @@ the site can do that, and by its name otherwise.
 ### Save a file
 
 **Save** beside a result gets its `.nzb` or `.torrent` from the site, and your browser stores it. Give it to
-your download client. Some torrent sites have a magnet link instead, which you can open or copy.
+your download client, or let Bloom [send the release](download-clients.md#send-a-release) there. Some torrent sites have a magnet link instead, which you can open or copy.
 
 - Each file counts for the daily limit of files of the site. A magnet link does not.
 - At the limit, or while the site waits after a failure, Bloom says when the next file can be saved.

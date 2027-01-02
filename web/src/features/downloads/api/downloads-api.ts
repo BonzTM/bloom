@@ -2,8 +2,10 @@ import type { ApiClient } from "../../../lib/api/http-client.js";
 import {
   downloadSchema,
   downloadsPageSchema,
+  targetsPageSchema,
   type Download,
   type DownloadsPage,
+  type DownloadTarget,
   type DownloadView,
 } from "./download-schemas.js";
 
@@ -30,6 +32,32 @@ export class DownloadsApi {
       downloadsPageSchema,
       { signal },
     );
+  }
+
+  // Nobody has more clients than one page.
+  async targets(signal: AbortSignal): Promise<readonly DownloadTarget[]> {
+    const { items } = await this.#client.requestJson(
+      "api/v1/downloaders/targets?page_size=100",
+      targetsPageSchema,
+      { signal },
+    );
+    return items;
+  }
+
+  // While the same release is open at this client, the answer is that download.
+  async send(
+    releaseId: string,
+    clientId: string,
+  ): Promise<Readonly<{ download: Download; isNew: boolean }>> {
+    const { status, body } = await this.#client.requestAnswer(
+      PATH,
+      downloadSchema,
+      {
+        method: "POST",
+        body: { release_id: releaseId, client_id: clientId },
+      },
+    );
+    return { download: body, isNew: status === 201 };
   }
 
   giveUp(id: string): Promise<Download> {

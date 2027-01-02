@@ -1,0 +1,38 @@
+import { expect, it } from "@jest/globals";
+import type { Download } from "../api/download-schemas.js";
+import { mockDownload } from "../../../mocks/download-handlers.js";
+import { viewOf } from "./download-format.js";
+
+type State = NonNullable<Download["job"]>["state"];
+
+const at = (state: State, removed = false): Download =>
+  mockDownload(1, {
+    phase: "following",
+    client: { ...mockDownload(1).client, removed },
+    job: { state, left: 0, seen_at: "2027-01-02T12:00:00Z" },
+  });
+
+// The same table as testDownloadViews of the server.
+it.each([
+  ["waiting", "running"],
+  ["sending", "running"],
+  ["uncertain", "attention"],
+  ["failed", "attention"],
+  ["given_up", "ended"],
+] as const)("lists one that is %s under %s", (phase, view) => {
+  expect(viewOf(mockDownload(1, { phase }))).toBe(view);
+});
+
+it.each([
+  ["queued", "running"],
+  ["downloading", "running"],
+  ["paused", "running"],
+  ["processing", "running"],
+  ["unknown", "running"],
+  ["finished", "ended"],
+  ["needs_attention", "attention"],
+  ["failed", "attention"],
+] as const)("lists a job that is %s under %s", (state, view) => {
+  expect(viewOf(at(state))).toBe(view);
+  expect(viewOf(at(state, true))).toBe("ended");
+});

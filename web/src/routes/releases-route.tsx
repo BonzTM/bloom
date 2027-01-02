@@ -14,7 +14,16 @@ import {
   useSessionRecheck,
 } from "../features/auth/hooks/auth-queries.js";
 import { hasPermission, permissions } from "../features/auth/permissions.js";
+import {
+  NoClientFor,
+  SendRelease,
+} from "../features/downloads/components/send-release.js";
+import {
+  useDownloadTargets,
+  useSendRelease,
+} from "../features/downloads/hooks/send-queries.js";
 import type {
+  Release,
   ReleaseQuery,
   ReleaseSearch,
 } from "../features/indexers/api/release-schemas.js";
@@ -36,9 +45,11 @@ import {
 import {
   isModuleOff,
   useModuleOn,
+  useModulesOn,
 } from "../features/modules/hooks/modules-queries.js";
 import { PROVIDER_ID_PATTERN } from "../features/requests/api/metadata-schemas.js";
 import {
+  ActionFailed,
   LoadFailed,
   Pager,
   SignInNotConfirmed,
@@ -65,13 +76,44 @@ export default function ReleasesRoute(): ReactNode {
         session.permissions,
         permissions.adminSettings,
       )}
+      mayManage={hasPermission(
+        session.permissions,
+        permissions.downloadsManage,
+      )}
     />
   );
 }
 
 type PageProps = Readonly<{ accountId: string; mayChangeSites: boolean }>;
 
-function ReleasesPage({ accountId, mayChangeSites }: PageProps): ReactNode {
+// How to send a result. The targets are missing until they are there, and for somebody who
+// may not send.
+type Sending = Readonly<{
+  targets: ReturnType<typeof useDownloadTargets>;
+  send: ReturnType<typeof useSendRelease>;
+}>;
+
+function useSending(
+  accountId: string,
+  mayManage: boolean,
+): Readonly<{ sending: Sending | undefined; lost: boolean }> {
+  const maySend = useModulesOn().includes("downloaders") && mayManage;
+  const targets = useDownloadTargets(accountId, maySend);
+  const send = useSendRelease(accountId);
+  useSessionRecheck(accessDenial(send.error) !== undefined, send.submittedAt);
+  return {
+    sending: maySend ? { targets, send } : undefined,
+    // The button goes with the permission, so its row cannot say why.
+    lost: accessDenial(send.error) === "forbidden",
+  };
+}
+
+function ReleasesPage({
+  accountId,
+  mayChangeSites,
+  mayManage,
+}: PageProps & Readonly<{ mayManage: boolean }>): ReactNode {
+  const { sending, lost } = useSending(accountId, mayManage);
   const { id } = useParams();
   const navigate = useNavigate();
   const moduleOn = useModuleOn(accountId, "indexers");
@@ -119,7 +161,11 @@ function ReleasesPage({ accountId, mayChangeSites }: PageProps): ReactNode {
     <>
       <PageHead
         title="Find releases"
-        intro="Asks every site that is on. Save a file to give it to your download client."
+        intro={
+          sending === undefined
+            ? "Asks every site that is on. Save a file to give it to your download client."
+            : "Asks every site that is on. Send a release to your download client, or save its file."
+        }
       />
       <section className="card" aria-label="What to look for">
         {titled.loading ? (
@@ -149,6 +195,8 @@ function ReleasesPage({ accountId, mayChangeSites }: PageProps): ReactNode {
           unconfirmed={denial === "unauthenticated"}
           mayChangeSites={mayChangeSites}
           takesFocus={startedId === id}
+          sending={sending}
+          lostSending={lost}
         />
       )}
     </>
@@ -227,11 +275,15 @@ function SearchOutcome({
   unconfirmed,
   mayChangeSites,
   takesFocus,
+  sending,
+  lostSending,
 }: PageProps &
   Readonly<{
     search: ReturnType<typeof useReleaseSearch>;
     unconfirmed: boolean;
     takesFocus: boolean;
+    sending: Sending | undefined;
+    lostSending: boolean;
   }>): ReactNode {
   const heading = useRef<HTMLHeadingElement>(null);
   // The form that had the focus is a new one now. A reload leaves the focus alone.
@@ -261,12 +313,22 @@ function SearchOutcome({
           <AsyncStatus>Loading the search…</AsyncStatus>
         )
       ) : (
-        <Found
-          accountId={accountId}
-          search={search.data}
-          lost={search.isError && !search.data.finished}
-          mayChangeSites={mayChangeSites}
-        />
+        <>
+          <ActionFailed
+            summary={
+              lostSending
+                ? "You may not send releases any more. Nothing was sent."
+                : undefined
+            }
+          />
+          <Found
+            accountId={accountId}
+            search={search.data}
+            lost={search.isError && !search.data.finished}
+            mayChangeSites={mayChangeSites}
+            sending={sending}
+          />
+        </>
       )}
     </section>
   );
@@ -277,7 +339,13 @@ function Found({
   search,
   lost,
   mayChangeSites,
-}: PageProps & Readonly<{ search: ReleaseSearch; lost: boolean }>): ReactNode {
+  sending,
+}: PageProps &
+  Readonly<{
+    search: ReleaseSearch;
+    lost: boolean;
+    sending: Sending | undefined;
+  }>): ReactNode {
   const releases = useReleases(accountId, search);
   const save = useSaveRelease(accountId, keepFile);
   useSessionRecheck(accessDenial(save.error) !== undefined, save.submittedAt);
@@ -303,7 +371,18 @@ function Found({
       ) : null}
       <SearchedSites sites={search.sites} mayChangeSites={mayChangeSites} />
       {search.found === 0 ? null : items.length > 0 ? (
-        <ReleasesTable releases={items} save={save} />
+        <>
+          <SendingNotice
+            sending={sending}
+            releases={items}
+            mayAdd={mayChangeSites}
+          />
+          <ReleasesTable
+            releases={items}
+            save={save}
+            send={sendCell(sending)}
+          />
+        </>
       ) : releases.isError ? (
         <LoadFailed noun="releases" onRetry={releases.refetch} />
       ) : (
@@ -318,6 +397,41 @@ function Found({
         onMore={releases.fetchNextPage}
       />
     </>
+  );
+}
+
+function sendCell(
+  sending: Sending | undefined,
+): ((release: Release) => ReactNode) | undefined {
+  const targets = sending?.targets.data;
+  return sending === undefined || targets === undefined || targets.length === 0
+    ? undefined
+    : (release) => (
+        <SendRelease release={release} targets={targets} send={sending.send} />
+      );
+}
+
+// Why there is no button to send, where somebody would look for one.
+function SendingNotice({
+  sending,
+  releases,
+  mayAdd,
+}: Readonly<{
+  sending: Sending | undefined;
+  releases: readonly Release[];
+  mayAdd: boolean;
+}>): ReactNode {
+  const targets = sending?.targets;
+  if (targets === undefined) {
+    return null;
+  }
+  if (targets.data === undefined) {
+    return targets.isError ? (
+      <LoadFailed noun="download clients" onRetry={targets.refetch} />
+    ) : null;
+  }
+  return (
+    <NoClientFor releases={releases} targets={targets.data} mayAdd={mayAdd} />
   );
 }
 

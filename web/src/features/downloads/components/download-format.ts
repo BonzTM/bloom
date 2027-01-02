@@ -6,7 +6,25 @@ import {
   siteReasonText,
   sizeText,
 } from "../../indexers/components/release-format.js";
-import type { Download } from "../api/download-schemas.js";
+import type { Download, DownloadView } from "../api/download-schemas.js";
+
+// The view in which the page lists it. ListDownloads on the server has the same rule.
+export function viewOf({ phase, job, client }: Download): DownloadView {
+  const state = phase === "following" ? job?.state : undefined;
+  if (
+    phase === "given_up" ||
+    state === "finished" ||
+    (phase === "following" && client.removed)
+  ) {
+    return "ended";
+  }
+  return phase === "uncertain" ||
+    phase === "failed" ||
+    state === "failed" ||
+    state === "needs_attention"
+    ? "attention"
+    : "running";
+}
 
 type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 
@@ -126,6 +144,40 @@ function uncertainText(reason: string, client: string): string {
   return reason === "interrupted"
     ? `Bloom ended while it sent this, so ${client} can have it.`
     : `${client} gave no clear answer, so it can have it.`;
+}
+
+// Whether a send that failed can have been stored all the same: no answer came, or not one
+// of Bloom itself.
+export function canHaveArrived(error: unknown): boolean {
+  return (
+    !(error instanceof ApiError) ||
+    error.status === undefined ||
+    error.status >= 500
+  );
+}
+
+// Why Bloom itself refused a send.
+export function describeSendRefusal(error: unknown, client: string): string {
+  const because = (reason: string) => `Nothing was sent. ${reason}`;
+  if (error instanceof ApiError) {
+    if (error.fields.some(({ field }) => field === "client_id")) {
+      return because(`${client} does not take this kind of release.`);
+    }
+    switch (error.code) {
+      case "search_expired":
+        return because("This result is from yesterday. Search again.");
+      case "not_found":
+        return because(
+          `This result or ${client} is not there any more. Search again.`,
+        );
+      case "module_disabled":
+        return because("Downloaders was turned off in the meantime.");
+      case undefined:
+      default:
+        break;
+    }
+  }
+  return because(describeAuthorityError(error, "Try again.") ?? "Try again.");
 }
 
 export function describeActionError(

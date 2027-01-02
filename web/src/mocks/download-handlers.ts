@@ -1,8 +1,10 @@
 import { http, HttpResponse, type HttpResponseResolver } from "msw";
+import { z } from "zod/v4";
 import type {
   Download,
-  DownloadView,
+  DownloadTarget,
 } from "../features/downloads/api/download-schemas.js";
+import { viewOf } from "../features/downloads/components/download-format.js";
 import { indexerRefusal, mockDownloadersWork } from "./indexer-handlers.js";
 
 type DownloadsMock = Readonly<{
@@ -12,12 +14,31 @@ type DownloadsMock = Readonly<{
 
 const PAGE = 50;
 
+const sendSchema = z.strictObject({
+  release_id: z.string(),
+  client_id: z.uuid(),
+});
+
 let downloads: readonly Download[] = [];
 let acted: string[] = [];
+let targets: readonly DownloadTarget[] = [];
 
 export function resetMockDownloads(): void {
   downloads = [];
   acted = [];
+  targets = [];
+}
+
+export function setMockTargets(next: readonly DownloadTarget[]): void {
+  targets = next;
+}
+
+export function mockTarget(
+  name: string,
+  protocol: DownloadTarget["protocol"],
+): DownloadTarget {
+  const letter = name.charCodeAt(0).toString(16).padStart(4, "0");
+  return { id: `0b6c1a52-93f0-4a6e-9d4c-3f2a7f1e${letter}`, name, protocol };
 }
 
 export function setMockDownloads(next: readonly Download[]): void {
@@ -55,24 +76,6 @@ export function mockDownload(
   };
 }
 
-// As the server: each download is in one view.
-function viewOf({ phase, job, client }: Download): DownloadView {
-  const state = phase === "following" ? job?.state : undefined;
-  if (
-    phase === "given_up" ||
-    state === "finished" ||
-    (phase === "following" && client.removed)
-  ) {
-    return "ended";
-  }
-  return phase === "uncertain" ||
-    phase === "failed" ||
-    state === "failed" ||
-    state === "needs_attention"
-    ? "attention"
-    : "running";
-}
-
 export function createDownloadHandlers({ jsonApi, denial }: DownloadsMock) {
   const path = "*/api/v1/downloaders/downloads";
   const refused = (): Response | undefined => {
@@ -105,7 +108,49 @@ export function createDownloadHandlers({ jsonApi, denial }: DownloadsMock) {
         status: name === "send again" ? 201 : 200,
       });
     };
+  const send: HttpResponseResolver = async ({ request }) => {
+    const no = refused();
+    const body = sendSchema.parse(await request.json());
+    const target = targets.find(({ id }) => id === body.client_id);
+    if (no !== undefined || target === undefined) {
+      return no ?? indexerRefusal(404, "not_found");
+    }
+    const name = `Release ${body.release_id.split(".")[1] ?? ""}`;
+    const open = downloads.find(
+      (one) => one.release.name === name && one.client.id === target.id,
+    );
+    acted.push(`send ${name} to ${target.name}`);
+    if (open !== undefined) {
+      return HttpResponse.json(stored(open));
+    }
+    const next = mockDownload(downloads.length + 1, {
+      client: {
+        id: target.id,
+        name: target.name,
+        kind: target.protocol === "newznab" ? "sabnzbd" : "qbittorrent",
+        removed: false,
+      },
+      release: { name, site_name: "Site", protocol: target.protocol },
+    });
+    downloads = [next, ...downloads];
+    return HttpResponse.json(stored(next), { status: 201 });
+  };
   return [
+    http.get(
+      "*/api/v1/downloaders/targets",
+      jsonApi(
+        () =>
+          refused() ??
+          HttpResponse.json({
+            items: targets.map((target) => ({
+              ...target,
+              kind: target.protocol === "newznab" ? "sabnzbd" : "qbittorrent",
+            })),
+            next_cursor: "",
+          }),
+      ),
+    ),
+    http.post(path, jsonApi(send)),
     http.get(
       path,
       jsonApi(({ request }) => {
