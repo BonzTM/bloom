@@ -113,6 +113,12 @@ const (
 	IndexerUnauthorized IndexerErrorKind = "unauthorized"
 	// IndexerLimited reports that the site allows no more calls for now.
 	IndexerLimited IndexerErrorKind = "limited"
+	// IndexerLimitOrKey reports an answer that some sites give for too many calls and for a
+	// wrong key. Bloom waits as after too many calls.
+	IndexerLimitOrKey IndexerErrorKind = "limit_or_key"
+	// IndexerUnknownAnswer reports an answer that Bloom does not understand, at a site whose
+	// interface only Bloom's own code describes.
+	IndexerUnknownAnswer IndexerErrorKind = "unknown_answer"
 	// IndexerUnavailable reports no connection, or a failure at the site.
 	IndexerUnavailable IndexerErrorKind = "unavailable"
 	// IndexerTimeout reports that no complete answer came, or could be read, in time.

@@ -118,10 +118,11 @@ func (s *Searches) noteFetchFailure(ctx context.Context, site core.IndexerSite, 
 		return err
 	}
 	switch failed.Kind {
-	case core.IndexerUnauthorized, core.IndexerLimited, core.IndexerUnavailable, core.IndexerTimeout,
+	case core.IndexerUnauthorized, core.IndexerLimited, core.IndexerLimitOrKey, core.IndexerUnavailable, core.IndexerTimeout,
 		core.IndexerUnreadable, core.IndexerMissingCredentials, core.IndexerNeedsCookie:
 		return s.sites.noteFailure(ctx, site, err)
-	case core.IndexerGone, core.IndexerMalformed, core.IndexerTooLarge, core.IndexerRejected, core.IndexerWrongProtocol, core.IndexerBlocked, core.IndexerNeedsNewer:
+	case core.IndexerGone, core.IndexerMalformed, core.IndexerTooLarge, core.IndexerRejected, core.IndexerWrongProtocol, core.IndexerBlocked,
+		core.IndexerNeedsNewer, core.IndexerUnknownAnswer:
 	}
 	return err
 }

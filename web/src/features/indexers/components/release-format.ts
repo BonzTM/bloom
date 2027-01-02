@@ -70,6 +70,8 @@ const NO_FILE: Readonly<Record<string, string>> = {
   rejected: "refuses this file.",
   unauthorized: "refuses the API key of Bloom.",
   limited: "says that there were too many calls.",
+  limit_or_key: "refuses the call, after too many calls or because of the key.",
+  unknown_answer: "answered in a way that Bloom does not know.",
   unavailable: "does not answer.",
   timeout: "took too long to answer.",
 };

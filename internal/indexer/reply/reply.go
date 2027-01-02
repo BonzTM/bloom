@@ -3,9 +3,11 @@
 package reply
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/outbound"
@@ -14,6 +16,26 @@ import (
 // Failure is an error for one operation.
 func Failure(operation string, kind core.IndexerErrorKind) *core.IndexerError {
 	return &core.IndexerError{Operation: operation, Kind: kind}
+}
+
+// Refused is a failure of a call that had an answer, with the wait that the site asks for.
+func Refused(operation string, kind core.IndexerErrorKind, header http.Header, now time.Time) *core.IndexerError {
+	failed := Failure(operation, kind)
+	failed.RetryAfter = outbound.RetryAfter(header, now)
+	return failed
+}
+
+// Pause keeps the gap between two calls of one task, and asks whether there may be another one.
+func Pause(ctx context.Context, gap time.Duration, admit func(context.Context) error) error {
+	select {
+	case <-time.After(gap):
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+	if admit != nil {
+		return admit(ctx)
+	}
+	return nil
 }
 
 // GuardFailure explains why a call had no answer.

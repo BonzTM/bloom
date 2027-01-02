@@ -16,6 +16,7 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer"
 	"github.com/BonzTM/bloom/internal/indexer/definition"
+	"github.com/BonzTM/bloom/internal/indexer/own"
 	"github.com/BonzTM/bloom/internal/secrets"
 )
 
@@ -704,4 +705,49 @@ func TestOnlyTheExactLineIsAnOwnSite(t *testing.T) {
 	if wrong, ok := errors.AsType[*core.IndexerSiteFieldError](err); !ok || wrong.Code != "not_supported" || len(h.store.rows) != 0 || len(h.world.all()) != 0 {
 		t.Errorf("a set with that line: %v, %d sites, %d calls", err, len(h.store.rows), len(h.world.all()))
 	}
+}
+
+// An operator has a site from a file, and a later version of Bloom can reach a site with the
+// same ID. The stored one stays as it is, with its login. Only a new one gets the own code.
+func TestStoredSiteKeepsItsDefinition(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.world.speaks = core.IndexerTorznab
+		site := h.createAlpha(t)
+		row := h.store.rows[site.ID]
+		used := *row.Definition
+		used.ID = "filelist" // As an earlier version stored it, sealed for this ID.
+		row.Definition = &used
+		cipher := h.service.Cipher
+		sealed, err := cipher.Encrypt([]byte(`{"apikey":"`+siteKey+`"}`), secrets.Context{Purpose: "indexer-site-settings", RecordID: site.ID, Kind: "filelist", BaseURL: "https://alpha.test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row.CredentialCiphertext = sealed
+		h.store.rows[site.ID] = row
+		if _, err = h.service.Test(t.Context(), site.ID); err != nil {
+			t.Errorf("the stored site: %v", err)
+		}
+		if calls := h.world.all(); calls[len(calls)-1].key != "apikey="+siteKey+" sort=big" {
+			t.Errorf("it gets %+v", calls[len(calls)-1])
+		}
+		form, err := h.service.Form(t.Context(), site.ID)
+		if err != nil || form.Settings[0].Name != "apikey" {
+			t.Errorf("its form is %+v, %v", form, err)
+		}
+		changed, err := h.service.Update(t.Context(), site.ID, 1, indexer.Settings{Name: "New name", Address: site.Address})
+		if err != nil || !changed.HasAPIKey || string(h.store.rows[site.ID].DefinitionContent) != alpha {
+			t.Errorf("a new name: %+v, %v", changed, err)
+		}
+
+		h.definitions["filelist"] = alpha // The set has the same ID too.
+		file, _ := own.File("filelist")
+		fresh := h.create(t, indexer.Settings{
+			DefinitionID: "filelist", DefinitionChecksum: file.Checksum(), Name: "New one", Address: "https://files.test/",
+			Values: given("username", "somebody", "passkey", siteKey),
+		})
+		if stored := h.store.rows[fresh.ID]; string(stored.DefinitionContent) != string(file.Content) || fresh.Definition.Version != own.Version || !slices.Equal(fresh.Definition.SecretNames, []string{"passkey"}) {
+			t.Errorf("the new site is %+v with %q", fresh.Definition, stored.DefinitionContent)
+		}
+	})
 }

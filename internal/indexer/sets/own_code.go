@@ -1,6 +1,10 @@
 package sets
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/BonzTM/bloom/internal/indexer/own"
+)
 
 // ownCode are the sites that other apps reach with code of their own instead of a
 // definition (section 3 of docs/research/indexers-and-download-clients.md), and the three
@@ -15,13 +19,16 @@ TorrentBytes, TorrentDay, TorrentPotato, TorrentsCSV, TorrentSyndikat, TVStore, 
 
 const ownCodeProblem = "Bloom does not support this site yet"
 
-// ownCodeSites returns them without those that the set in use has too.
+// ownCodeSites returns them, those that Bloom can reach and the others. One that it cannot
+// reach is left out when the set in use has it.
 func ownCodeSites(inSet map[string]bool) []AvailableSite {
 	var sites []AvailableSite
 	for name := range strings.SplitSeq(ownCode, ",") {
 		name = strings.TrimSpace(name)
 		id := strings.ReplaceAll(strings.ToLower(name), " ", "-")
-		if !inSet[id] {
+		if file, known := own.File(id); known {
+			sites = append(sites, FormOf(file).AvailableSite)
+		} else if !inSet[id] {
 			sites = append(sites, AvailableSite{ID: id, Name: name, Problem: ownCodeProblem})
 		}
 	}

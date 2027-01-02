@@ -1,0 +1,210 @@
+//go:build runtime
+
+package runtime_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/BonzTM/bloom/test/runtime/standin"
+)
+
+// ownSites are the sites that Bloom knows without a definition, as an operator enters them.
+// TestSD10OwnSites is the proof of SD-10 for each of them.
+var ownSites = map[string]struct {
+	// user and key are the names of the two settings.
+	user, key string
+	// wrongKey is what the page says about a wrong key.
+	wrongKey string
+	// file is the number of the one release.
+	file string
+}{
+	"filelist":       {"username", "passkey", "unknown_answer", "71"},
+	"passthepopcorn": {"user", "key", "limit_or_key", "72"},
+}
+
+func TestSD10OwnSites(t *testing.T) {
+	if *older != "" {
+		return // TestUpgrade is the one that runs.
+	}
+	t.Parallel()
+	ctx := expect(t, len(strings.Split(*engines, ",")), 5*time.Minute)
+	for engine := range strings.SplitSeq(*engines, ",") {
+		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(ctx, t, engine, engine+"-own-sites", *binary)
+			t.Cleanup(func() { record(t, s.evidence) })
+			s.switchModule(ctx, t, "indexers", true)
+			checkOwnSites(ctx, t, s)
+			if !t.Failed() {
+				checkIndexerSecrets(ctx, t, s)
+			}
+		})
+	}
+}
+
+// ownSiteName makes checkIndexerSecrets find the sites in the records.
+func ownSiteName(id string) string { return "Right again " + id }
+
+func checkOwnSites(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	var group sync.WaitGroup
+	for id := range ownSites { // Each has turns of its own, so they can go at once.
+		group.Go(func() { s.addOwnSite(ctx, t, id) })
+	}
+	if group.Wait(); t.Failed() {
+		return
+	}
+	s.searchOwnSites(ctx, t, "a film", "done", 1)
+	s.searchOwnSites(ctx, t, "nothing", "done", 0)
+	s.searchOwnSites(ctx, t, "limit", "failed", 0)
+	before := len(s.indexer.Calls("", "/own/"))
+	s.searchOwnSites(ctx, t, "a film", "waits", 0)
+	if after := len(s.indexer.Calls("", "/own/")); after != before {
+		t.Errorf("%d calls during the wait after a limit", after-before)
+	}
+}
+
+// addOwnSite enters a wrong key first, which saves nothing.
+func (s *site) addOwnSite(ctx context.Context, t *testing.T, id string) {
+	t.Helper()
+	one := ownSites[id]
+	var form struct {
+		DefinitionChecksum string `json:"definition_checksum"`
+		Settings           []struct {
+			Name   string
+			Secret bool
+		}
+	}
+	if err := s.api.Expect(ctx, http.StatusOK, "own-form-"+id, http.MethodGet, "/indexers/definitions/sites/"+id, nil, &form); err != nil {
+		t.Error(err)
+		return
+	}
+	body := object{
+		"name": ownSiteName(id), "definition_id": id, "definition_checksum": form.DefinitionChecksum, "address": s.indexer.URL + "/own/" + id,
+		"settings": object{one.user: standin.OwnSiteUser, one.key: "a-key-of-somebody-else"},
+	}
+	if status, refused := s.answer(ctx, t, s.api, http.MethodPost, "/indexers/sites", body); status != http.StatusUnprocessableEntity || refused.Reason != one.wrongKey {
+		t.Errorf("%s with a wrong key gets %d %+v, want %s", id, status, refused, one.wrongKey)
+	}
+	body["settings"] = object{one.user: standin.OwnSiteUser, one.key: standin.IndexerKey}
+	var saved definedSite
+	if err := s.api.Expect(ctx, http.StatusCreated, "own-site-"+id, http.MethodPost, "/indexers/sites", body, &saved); err != nil {
+		t.Error(err)
+		return
+	}
+	if saved.Definition.ID != id || saved.Definition.Settings[one.user] != standin.OwnSiteUser || fmt.Sprint(saved.Definition.StoredSettings) != "["+one.key+"]" {
+		t.Errorf("%s is %+v", id, saved)
+	}
+}
+
+// searchOwnSites searches all of them, and saves the file of each result.
+func (s *site) searchOwnSites(ctx context.Context, t *testing.T, words, state string, found int) {
+	t.Helper()
+	var search releaseSearch
+	s.do(ctx, t, http.StatusAccepted, "own-search", http.MethodPost, "/indexers/searches", object{"kind": "text", "text": words}, &search)
+	s.wait(ctx, t, shortPass, "the search is finished", func(context.Context) error {
+		if s.do(ctx, t, http.StatusOK, "own-search", http.MethodGet, "/indexers/searches/"+search.ID, nil, &search); !search.Finished {
+			return errors.New("not yet")
+		}
+		return nil
+	})
+	if len(search.Sites) != len(ownSites) {
+		t.Errorf("%q: %+v", words, search)
+	}
+	for _, one := range search.Sites {
+		if one.State != state || one.Found != found {
+			t.Errorf("%q: %+v, want %s with %d", words, one, state, found)
+		}
+	}
+	if found == 0 {
+		return
+	}
+	var results struct {
+		Items []struct {
+			ID, Title   string
+			SiteName    string `json:"site_name"`
+			Size        int64
+			Seeders     int
+			PublishedAt time.Time `json:"published_at"`
+		}
+	}
+	s.do(ctx, t, http.StatusOK, "own-results", http.MethodGet, "/indexers/searches/"+search.ID+"/results", nil, &results)
+	for _, one := range results.Items {
+		id, _ := strings.CutPrefix(one.SiteName, ownSiteName(""))
+		if one.Title != "Own film 1080p" || one.Size != 1500 || one.Seeders != 5 || !one.PublishedAt.Equal(time.Date(2026, 12, 31, 1, 4, 5, 0, time.UTC)) {
+			t.Errorf("%s found %+v", id, one)
+		}
+		status, file, err := s.api.Send(ctx, http.MethodPost, "/indexers/releases/"+one.ID+"/file", nil)
+		if err != nil || status != http.StatusOK || !bytes.Equal(file, standin.TorrentOf(ownSites[id].file)) {
+			t.Errorf("the file of %s: %d, %d bytes, %v", id, status, len(file), err)
+		}
+	}
+	if len(results.Items) != len(ownSites) {
+		t.Errorf("%d results, want one for each site", len(results.Items))
+	}
+}
+
+// leftOwnSite is there before a step back.
+const leftOwnSite = "filelist"
+
+// checkOwnSiteOnOlder: an older version that does not know the site makes no call to it, and
+// does not show it as broken (SD-12). One that knows it goes on with it.
+func checkOwnSiteOnOlder(ctx context.Context, t *testing.T, s *site, state *rollback) {
+	t.Helper()
+	if !olderHas(t, storedFormPath) {
+		if site := s.indexerNamedIfListed(ctx, t, ownSiteName(leftOwnSite)); site != nil && site.Enabled {
+			t.Errorf("the older version shows %+v", site)
+		}
+		return
+	}
+	site := s.indexerNamed(ctx, t, ownSiteName(leftOwnSite))
+	if !site.Enabled || site.Failure != nil {
+		t.Errorf("the older version shows %+v", site)
+	}
+	status, _ := s.answer(ctx, t, s.api, http.MethodGet, "/indexers/definitions/sites/"+leftOwnSite, nil)
+	tested, refused := s.answer(ctx, t, s.api, http.MethodPost, "/indexers/sites/"+site.ID+"/test", nil)
+	if status == http.StatusOK {
+		if tested != http.StatusOK {
+			t.Errorf("a version that knows the site gets %d %+v", tested, refused)
+		}
+		return
+	}
+	if tested != http.StatusUnprocessableEntity || refused.Reason != "needs_newer_version" {
+		t.Errorf("a test there gets %d %+v", tested, refused)
+	}
+	for _, call := range s.indexer.Calls("", "/own/") {
+		if call.At.After(state.backAt) {
+			t.Errorf("the older version called %s", call.Path)
+		}
+	}
+	if site = s.indexerNamed(ctx, t, ownSiteName(leftOwnSite)); site.Failure != nil {
+		t.Errorf("after the test it shows %+v", site)
+	}
+}
+
+// indexerNamedIfListed returns nil when the older version has no list of sites, or not this one.
+func (s *site) indexerNamedIfListed(ctx context.Context, t *testing.T, name string) *indexerSite {
+	t.Helper()
+	if !olderHas(t, "/indexers/sites") {
+		return nil
+	}
+	return new(s.indexerNamed(ctx, t, name))
+}
+
+// checkOwnSiteAfterReturn: the site works as before, with its stored login.
+func checkOwnSiteAfterReturn(ctx context.Context, t *testing.T, s *site, _ *rollback) {
+	t.Helper()
+	site := s.indexerNamed(ctx, t, ownSiteName(leftOwnSite))
+	if !site.Enabled || site.Failure != nil {
+		t.Errorf("the site is %+v", site)
+	}
+	s.do(ctx, t, http.StatusOK, "own-after-return", http.MethodPost, "/indexers/sites/"+site.ID+"/test", nil, nil)
+}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer/own"
 )
 
 // shelf has the files of each set, and counts how often they are read.
@@ -232,5 +233,55 @@ func TestOwnCodeSitesAreTheOnesOfTheResearch(t *testing.T) {
 	}
 	if len(sites) != 48+20 {
 		t.Errorf("%d sites, want 68", len(sites))
+	}
+}
+
+// SD-10: each of the 68 entries is a site that Bloom can reach, or has its reason.
+func TestSD10EachEntryWorksOrHasItsReason(t *testing.T) {
+	t.Parallel()
+	works := 0
+	for _, site := range ownCodeSites(nil) {
+		_, known := own.File(site.ID)
+		if known != (site.Problem == "") || known && len(site.MediaKinds) == 0 {
+			t.Errorf("%+v, and Bloom can reach it: %t", site, known)
+		}
+		if known {
+			works++
+		}
+	}
+	if works != len(own.IDs()) || works == 0 {
+		t.Errorf("%d sites work in the list, and Bloom can reach %d", works, len(own.IDs()))
+	}
+}
+
+// A set can have a file with the ID of such a site, or with the line of one. It can change
+// neither, and the site is there before the first set.
+func TestASetDoesNotReplaceASiteThatBloomKnows(t *testing.T) {
+	t.Parallel()
+	known, _ := own.File("filelist")
+	store := &shelf{files: map[string][]core.SiteDefinition{"1": {
+		file("filelist", strings.ReplaceAll(keySite, "alpha", "filelist")), file("alpha", string(known.Content)), file("passthepopcorn", "broken: ["),
+	}}}
+	catalog := catalogOf(t, store)
+	for _, set := range []string{"", "1"} {
+		store.setID = set
+		sites, err := catalog.Sites(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range own.IDs() {
+			form, formErr := catalog.Form(t.Context(), id)
+			mine, _ := own.File(id)
+			if got := named(sites, id); got.Problem != "" || got.Name != mine.Name || formErr != nil || form.Checksum != mine.Checksum() || len(form.Settings) == 0 {
+				t.Errorf("set %q: %s is %+v, its form %+v, %v", set, id, got, form, formErr)
+			}
+		}
+		if set == "" {
+			continue
+		}
+		form, err := catalog.Form(t.Context(), "alpha")
+		if got := named(sites, "alpha"); got.Problem == "" || err != nil || form.Problem == "" || len(form.Settings) != 0 {
+			t.Errorf("a file with the line of a site is %+v, its form %+v, %v", got, form, err)
+		}
 	}
 }

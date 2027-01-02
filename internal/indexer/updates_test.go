@@ -13,6 +13,7 @@ import (
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer"
+	"github.com/BonzTM/bloom/internal/indexer/own"
 )
 
 // version is alpha with a mark, and with these changes.
@@ -644,6 +645,55 @@ func TestAPauseThatBeginsAfterTheLook(t *testing.T) {
 		})
 		if calls := h.update(t, 30*time.Minute); calls != 0 {
 			t.Errorf("%d calls while the site wants none", calls)
+		}
+	})
+}
+
+// A site that Bloom itself can reach has no newer definition, whatever the sets have under its
+// name. And no set can bring a site with a definition to the own code.
+func TestOwnSitesAreNotCompared(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.world.speaks = core.IndexerTorznab
+		file, _ := own.File("filelist")
+		mine := h.create(t, indexer.Settings{
+			DefinitionID: "filelist", DefinitionChecksum: file.Checksum(), Name: "Mine", Address: "https://files.test/",
+			Values: map[string]*string{"username": new("somebody"), "passkey": new(siteKey)},
+		})
+		alphaSite := h.createAlpha(t)
+		for _, step := range []struct {
+			name, filelist, alpha string
+			state                 core.DefinitionUpdateState
+		}{
+			{"without it", "", alpha, core.DefinitionCurrent},
+			{"with its name", version("good"), alpha, core.DefinitionCurrent},
+			{"with that line", version("better"), string(file.Content), core.DefinitionUnusable},
+		} {
+			h.publish(step.name, step.alpha)
+			if h.definitions["filelist"] = step.filelist; step.filelist == "" {
+				delete(h.definitions, "filelist")
+			}
+			if calls := h.update(t, 10*time.Minute); calls != 0 {
+				t.Errorf("%s: %d calls", step.name, calls)
+			}
+			if got := h.store.rows[mine.ID]; string(got.DefinitionContent) != string(file.Content) || got.Definition.Update.State != core.DefinitionCurrent || got.Definition.Version != own.Version {
+				t.Errorf("%s: the own site has %+v", step.name, got.Definition)
+			}
+			if got := h.store.rows[alphaSite.ID]; string(got.DefinitionContent) != alpha || got.Definition.Update.State != step.state {
+				t.Errorf("%s: the other site has %+v", step.name, got.Definition)
+			}
+		}
+		// When such a site fails, its light checks go on, and wait for no newer file.
+		h.world.versions = map[string]versionAnswer{"newest": {titles: []string{"one"}}}
+		h.definitions["filelist"] = version("newest")
+		row := h.store.rows[mine.ID]
+		row.Failure = &core.IndexerFailure{Reason: string(core.IndexerMalformed), Count: 1, Since: time.Now(), WaitUntil: time.Now()}
+		h.store.rows[mine.ID] = row
+		ctx, stop := context.WithTimeout(t.Context(), time.Hour)
+		defer stop()
+		h.both(ctx, t)
+		if row = h.store.rows[mine.ID]; row.Failure != nil || string(row.DefinitionContent) != string(file.Content) {
+			t.Errorf("after an hour, the own site has %+v and %+v", row.Failure, row.Definition)
 		}
 	})
 }

@@ -58,11 +58,20 @@ func (a *answerReader) build(values map[string]string, categories []string) (*Re
 	return result, ""
 }
 
-// commonCategories finds the categories of the site by their ID, or by the description
-// that the site shows.
+// commonCategories finds the categories of the site by their IDs, or by the description.
 func (a *answerReader) commonCategories(ids []string, description string) []int {
+	return a.definition.commonNumbers(ids, description)
+}
+
+// CommonNumbers returns the common categories of one of the site, by its ID or its
+// description.
+func (d *Definition) CommonNumbers(id, description string) []int {
+	return d.commonNumbers([]string{id}, description)
+}
+
+func (d *Definition) commonNumbers(ids []string, description string) []int {
 	var numbers []int
-	for _, category := range a.definition.Capabilities.Categories {
+	for _, category := range d.Capabilities.Categories {
 		if !slices.Contains(ids, category.ID) && (description == "" || category.Description != description) {
 			continue
 		}
