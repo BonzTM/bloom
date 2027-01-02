@@ -170,7 +170,7 @@ func (m *Monitor) logChange(ctx context.Context, connection core.Connection, bef
 	case failedNow && !failedBefore:
 		m.logger.WarnContext(ctx, "connection failed",
 			append(attributes, "failure", after.Failure, "since", *after.FailedSince)...)
-	case failedBefore && !failedNow:
+	case failedBefore && after.Status() == core.ConnectionOK:
 		m.logger.InfoContext(ctx, "connection works again", append(attributes, "failed_since", *before.FailedSince)...)
 	}
 }

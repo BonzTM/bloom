@@ -277,12 +277,15 @@ func (r *alertRig) start(clock core.Clock) (stop func()) {
 	ctx, cancel := context.WithCancel(r.Context())
 	r.set(func() { r.cancel = cancel })
 	var running sync.WaitGroup
+	// The workers and the scenario take turns: none of them wakes at the same moment as
+	// another. Their order would else depend on how fast the machine is.
 	for _, run := range r.process(clock) {
 		running.Go(func() {
 			if err := run(ctx); err != nil {
 				r.Errorf("a worker ended: %v", err)
 			}
 		})
+		time.Sleep(time.Second)
 	}
 	return func() {
 		cancel()
