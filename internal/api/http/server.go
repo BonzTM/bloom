@@ -258,6 +258,7 @@ type Server struct {
 	accountDiscord         core.AccountDiscordManager
 	problemReports         problemReportService
 	backups                backupWriter
+	backupStatus           backupStatus
 	backupSlot             chan struct{}
 	contactLimiter         *loginLimiter
 	clock                  core.Clock
@@ -349,6 +350,8 @@ type Deps struct {
 	Exclusions exclusionManager
 	// Backups writes a backup of every record.
 	Backups backupWriter
+	// BackupStatus tells how the daily backups go.
+	BackupStatus backupStatus
 	// Imports supplies history import lifecycle operations.
 	Imports importManager
 	// Catalog supplies library sync commands and type-agnostic reads.
@@ -565,6 +568,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		accountDiscord:         deps.AccountDiscord,
 		problemReports:         deps.ProblemReports,
 		backups:                deps.Backups,
+		backupStatus:           deps.BackupStatus,
 		backupSlot:             make(chan struct{}, 1),
 		mediaOperationTimeout:  derivedAuthOperationTimeout(cfg.WriteTimeout),
 		clock:                  deps.Clock,

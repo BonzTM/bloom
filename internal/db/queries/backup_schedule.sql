@@ -51,3 +51,8 @@ WHERE name = sqlc.arg(name);
 
 -- name: DeleteBackupFile :exec
 DELETE FROM backup_files WHERE name = sqlc.arg(name);
+
+-- name: ConfirmBackupDirectory :execrows
+UPDATE backup_schedule SET confirmed = TRUE, retry_at = NULL
+WHERE id = 1 AND failure = 'last_file_missing' AND NOT confirmed AND started_at IS NULL
+  AND series = sqlc.arg(series) AND failed_at = sqlc.arg(failed_at);

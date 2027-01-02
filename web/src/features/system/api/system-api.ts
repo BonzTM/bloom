@@ -1,9 +1,12 @@
 import type { ApiClient } from "../../../lib/api/http-client.js";
 import {
   alertsSchema,
+  backupScheduleSchema,
   connectionsSchema,
   versionInfoSchema,
   type Alerts,
+  type BackupConfirmation,
+  type BackupSchedule,
   type Connections,
   type VersionInfo,
 } from "./system-schemas.js";
@@ -23,6 +26,22 @@ export class SystemApi {
 
   alerts(signal: AbortSignal): Promise<Alerts> {
     return this.#client.requestJson("api/v1/alerts", alertsSchema, { signal });
+  }
+
+  backupSchedule(signal: AbortSignal): Promise<BackupSchedule> {
+    return this.#client.requestJson(
+      "api/v1/backup/schedule",
+      backupScheduleSchema,
+      { signal },
+    );
+  }
+
+  confirmBackupDirectory(seen: BackupConfirmation): Promise<BackupSchedule> {
+    return this.#client.requestJson(
+      "api/v1/backup/schedule/confirm-directory",
+      backupScheduleSchema,
+      { method: "POST", body: seen },
+    );
   }
 
   connections(signal: AbortSignal): Promise<Connections> {

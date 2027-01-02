@@ -3811,6 +3811,44 @@ paths:
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/BackupBusy" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/backup/schedule:
+    get:
+      tags: [backup]
+      operationId: getBackupSchedule
+      summary: Tell how the daily backups go.
+      description: |
+        Requires `admin.backup`. The operator turns the daily backup on with `BLOOM_BACKUP_DIR`. The last
+        good backup stays in the answer next to a failure.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      responses:
+        "200": { description: "The schedule as it is now.", content: { application/json: { schema: { $ref: "#/components/schemas/BackupSchedule" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/backup/schedule/confirm-directory:
+    post:
+      tags: [backup]
+      operationId: confirmBackupDirectory
+      summary: Accept the directory without the newest backup.
+      description: |
+        Requires `admin.backup`. When the newest backup is not in the directory, the volume may not be
+        mounted, and Bloom writes nothing. After this call it writes there again within about a minute.
+        It forgets the missing files, and the confirmation counts for the next run only.
+
+        Send the `confirmation` from the schedule. When the schedule does not wait for exactly this any
+        more, the answer is `409` with `backup_directory_changed`. Read the schedule again then.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BackupConfirmation" } } } }
+      responses:
+        "200": { description: "The schedule as it is now.", content: { application/json: { schema: { $ref: "#/components/schemas/BackupSchedule" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/exports/watches:
     get:
       tags: [imports]
@@ -7990,6 +8028,59 @@ components:
         credential: { type: [string, "null"], maxLength: 1024, writeOnly: true, description: "The key, or the password of the user. It is never returned." }
         category: { type: string, maxLength: 255, description: A category that the client has. Empty for none. }
         revision: { type: integer, format: int64, minimum: 1, description: The one that you read. }
+    BackupConfirmation:
+      type: object
+      required: [series, failed_at]
+      additionalProperties: false
+      description: |
+        Names the failure that a person saw. It is in the schedule only while Bloom writes nothing
+        before somebody confirms the directory. Send it back unchanged.
+      properties:
+        series: { type: string, minLength: 1, description: The random ID in the name of each file. }
+        failed_at: { type: string, format: date-time }
+    BackupSchedule:
+      type: object
+      required: [enabled, overdue]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean, description: False when `BLOOM_BACKUP_DIR` is not set. Then nothing else is known. }
+        started_at: { type: string, format: date-time, description: Present while a backup is under way. }
+        last_good:
+          type: object
+          required: [at, bytes, missing]
+          additionalProperties: false
+          description: The newest backup that Bloom wrote and read back. Absent before the first one.
+          properties:
+            at: { type: string, format: date-time }
+            bytes: { type: integer, format: int64, minimum: 0 }
+            missing: { type: boolean, description: Its file was not in the directory at the last look. }
+        overdue: { type: boolean, description: The last good backup is older than two days. }
+        failure:
+          type: object
+          required: [reason]
+          additionalProperties: false
+          description: Why the last try made no backup. Absent after a good one.
+          properties:
+            reason:
+              type: string
+              enum: [directory_missing, directory_not_writable, directory_full, last_file_missing, interrupted, timed_out, failed]
+              description: |
+                `last_file_missing` means that the newest backup is not in the directory. `interrupted`
+                means that Bloom ended during the run. `timed_out` means that a run took more than 50
+                minutes. The log has the reason for `failed`.
+            at: { type: string, format: date-time, description: "When the run failed. For `interrupted`, when it began." }
+            retry_at: { type: string, format: date-time, description: When Bloom tries again. }
+        confirmation: { $ref: "#/components/schemas/BackupConfirmation" }
+        leftover_files:
+          type: object
+          required: [count, reason]
+          additionalProperties: false
+          description: |
+            Old files that Bloom could not remove, for example because the storage locks them. This is no
+            failure of the backup. Bloom tries them again after each backup.
+          properties:
+            count: { type: integer, minimum: 1 }
+            reason: { type: string, enum: [directory_missing, directory_not_writable, directory_full, timed_out, failed] }
     ModulesResponse:
       type: object
       required: [items]
@@ -8124,6 +8215,7 @@ components:
         - module_switched_again
         - module_missing
         - module_in_use
+        - backup_directory_changed
         - invalid_argument
         - unavailable
         - internal

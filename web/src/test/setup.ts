@@ -13,6 +13,7 @@ import {
   resetMockRoleQuotas,
   resetMockSession,
 } from "../mocks/handlers.js";
+import { resetMockBackupSchedule } from "../mocks/backup-handlers.js";
 import { resetMockConnections } from "../mocks/connections-handlers.js";
 import { resetMockPeople } from "../mocks/people-handlers.js";
 import { resetMockSignupHelp } from "../mocks/signup-help.js";
@@ -38,6 +39,7 @@ afterEach(() => {
   resetMockPeople();
   resetMockSignupHelp();
   resetMockConnections();
+  resetMockBackupSchedule();
 });
 
 afterAll(() => {

@@ -396,7 +396,9 @@ contracts) gets an entry here.
   download and each refusal. A script can download it with an API key.
 - `BLOOM_BACKUP_DIR` names a directory for one backup a day. Bloom reads each one back before it gets
   its name, keeps the newest 14, and deletes only files that it wrote. Without the setting, there is no
-  daily backup. See [Back up every day](docs/install.md#back-up-every-day). Migration 00059 adds the
+  daily backup. **Settings → Backup** shows the last good
+  backup, one that is under way, and why one failed. See
+  [Back up every day](docs/install.md#back-up-every-day). Migration 00059 adds the
   schedule and the list of its files.
 - A library page shows how many movies and series the library had at the end of each day, and
   how many came and left.

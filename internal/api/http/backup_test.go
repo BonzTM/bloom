@@ -272,3 +272,64 @@ func TestBackupEndsWhenTheClientStopsReading(t *testing.T) {
 	downloadUntil(t, server, func(connection net.Conn) { readPart(t, connection, 1<<20) })
 	assertBackupAudit(t, audit, telemetry.AuditFailure, "failed")
 }
+
+type fakeBackupStatus struct {
+	status core.BackupStatus
+	err    error
+}
+
+func (f fakeBackupStatus) Status(context.Context) (core.BackupStatus, error) { return f.status, nil }
+
+func (f fakeBackupStatus) ConfirmDirectory(context.Context, core.BackupConfirmation) error {
+	return f.err
+}
+
+func TestBackupScheduleShowsTheLastGoodBackupNextToAFailure(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
+	server, _ := newBackupServer(nil)
+	server.backupStatus = fakeBackupStatus{status: core.BackupStatus{
+		Enabled: true, StartedAt: &at, LastGood: &core.GoodBackup{At: at, Size: 42, Missing: true}, Overdue: true,
+		Failure: core.BackupLastFileMissing, FailedAt: &at, RetryAt: &at, Confirmation: &core.BackupConfirmation{Series: "series", FailedAt: at},
+		Leftovers: 2, LeftoverReason: core.BackupDirectoryNotWritable,
+	}}
+	recorder := httptest.NewRecorder()
+	server.handleBackupSchedule(recorder, requestWithAccount(t, http.MethodGet, "/api/v1/backup/schedule", "", core.PermissionAdminBackup))
+	want := `{"enabled":true,"started_at":"2027-01-02T03:04:05Z","last_good":{"at":"2027-01-02T03:04:05Z","bytes":42,"missing":true},"overdue":true,` +
+		`"failure":{"reason":"last_file_missing","at":"2027-01-02T03:04:05Z","retry_at":"2027-01-02T03:04:05Z"},"confirmation":{"series":"series","failed_at":"2027-01-02T03:04:05Z"},"leftover_files":{"count":2,"reason":"directory_not_writable"}}`
+	if got := strings.TrimSpace(recorder.Body.String()); recorder.Code != http.StatusOK || got != want {
+		t.Errorf("answer = %d %s\nwant %s", recorder.Code, got, want)
+	}
+}
+
+func TestConfirmBackupDirectoryIsInTheSecurityLog(t *testing.T) {
+	t.Parallel()
+	const seen = `{"series":"series","failed_at":"2027-01-02T03:04:05Z"}`
+	for reason, test := range map[string]struct {
+		err    error
+		code   int
+		result telemetry.AuditResult
+	}{
+		"changed":                  {nil, http.StatusOK, telemetry.AuditSuccess},
+		"backup_directory_changed": {core.ErrBackupDirectoryChanged, http.StatusConflict, telemetry.AuditFailure},
+		"failed":                   {errors.New("no database"), http.StatusInternalServerError, telemetry.AuditFailure},
+	} {
+		server, audit := newBackupServer(nil)
+		server.maxBodyBytes, server.backupStatus = 1024, fakeBackupStatus{err: test.err}
+		recorder := httptest.NewRecorder()
+		server.handleConfirmBackupDirectory(recorder, requestWithAccount(t, http.MethodPost, "/api/v1/backup/schedule/confirm-directory", seen, core.PermissionAdminBackup))
+		event := audit.last(t)
+		if recorder.Code != test.code || event.Action != "backup.confirm_directory" || event.Result != test.result || event.Reason != reason {
+			t.Errorf("%s: answer %d %s, audit %+v", reason, recorder.Code, recorder.Body, event)
+		}
+	}
+	for _, body := range []string{"", "{}", `{"series":"series"}`} {
+		server, _ := newBackupServer(nil)
+		server.maxBodyBytes, server.backupStatus = 1024, fakeBackupStatus{}
+		recorder := httptest.NewRecorder()
+		server.handleConfirmBackupDirectory(recorder, requestWithAccount(t, http.MethodPost, "/api/v1/backup/schedule/confirm-directory", body, core.PermissionAdminBackup))
+		if recorder.Code != http.StatusUnprocessableEntity {
+			t.Errorf("a confirmation of %q answers %d", body, recorder.Code)
+		}
+	}
+}

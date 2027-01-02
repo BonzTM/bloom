@@ -431,7 +431,7 @@ func maintenanceRouteResource(pattern string) string {
 		return auditResourceImports
 	case "/api/v1/exports/watches":
 		return auditResourceWatchExports
-	case "/api/v1/backup":
+	case "/api/v1/backup", "/api/v1/backup/schedule", "/api/v1/backup/schedule/confirm-directory":
 		return auditResourceBackup
 	default:
 		return ""

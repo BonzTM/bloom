@@ -122,24 +122,32 @@ func (m *backupMaker) WriteBackup(ctx context.Context, out io.Writer) error {
 	return nil
 }
 
-// newBackupSchedule returns nil when the operator chose no directory.
+// newBackupSchedule returns a schedule only when the operator chose a directory. The
+// status says so in any case.
 func newBackupSchedule(
 	pool *sql.DB, cfg config.Config, maker *backupMaker, clock core.Clock, logger *slog.Logger,
-) (*backup.Schedule, error) {
-	if cfg.BackupDirectory == "" {
-		return nil, nil
-	}
+) (*backup.Schedule, *backup.StatusReader, error) {
 	store, err := db.NewBackupScheduleStore(pool, cfg.Database.Driver)
 	if err != nil {
-		return nil, fmt.Errorf("build backup schedule store: %w", err)
+		return nil, nil, fmt.Errorf("build backup schedule store: %w", err)
+	}
+	enabled := cfg.BackupDirectory != ""
+	status, err := backup.NewStatusReader(backup.StatusDependencies{
+		Enabled: enabled, Schedule: store, Series: store, Confirm: store, Clock: clock,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("build backup status: %w", err)
+	}
+	if !enabled {
+		return nil, status, nil
 	}
 	schedule, err := backup.NewSchedule(backup.ScheduleDependencies{
 		Directory: cfg.BackupDirectory, Maker: maker, Schedule: store, Series: store, Files: store, Clock: clock, Logger: logger,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("build backup schedule: %w", err)
+		return nil, nil, fmt.Errorf("build backup schedule: %w", err)
 	}
-	return schedule, nil
+	return schedule, status, nil
 }
 
 func backupIdentity(secret []byte) (backup.Identity, error) {

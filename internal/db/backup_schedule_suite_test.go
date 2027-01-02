@@ -36,6 +36,7 @@ func runBackupScheduleSuite(t *testing.T, newDatabase restoreDatabase) {
 		"OP-13 a directory that cannot be used":     testBackupDirectories,
 		"OP-13 another volume is there":             testBackupOtherVolume,
 		"OP-12 a kill at each step of a run":        testBackupKills,
+		"an old page confirms a later failure":      testBackupOldConfirmation,
 		"a confirmation counts for one run":         testBackupConfirmationOnce,
 		"a file that nobody can delete":             testBackupLockedFile,
 		"an unfinished file that stays":             testBackupLockedPartial,
@@ -732,6 +733,68 @@ func testBackupDirectories(t *testing.T, newDatabase restoreDatabase) {
 	}
 }
 
+func (b *scheduledBloom) reader(t *testing.T) *backup.StatusReader {
+	t.Helper()
+	reader, err := backup.NewStatusReader(backup.StatusDependencies{
+		Enabled: true, Schedule: b.store, Series: b.store, Confirm: b.store, Clock: b.clock,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reader
+}
+
+func (b *scheduledBloom) status(t *testing.T) core.BackupStatus {
+	t.Helper()
+	status, err := b.reader(t).Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status
+}
+
+// testBackupOldConfirmation: a page stays open. Somebody mounts the volume again, later it is
+// gone once more, and the old page confirms.
+func testBackupOldConfirmation(t *testing.T, newDatabase restoreDatabase) {
+	t.Helper()
+	clock, parent := testutil.NewFakeClock(scheduleStart), t.TempDir()
+	directory, away := filepath.Join(parent, "backups"), filepath.Join(parent, "away")
+	bloom := newScheduledBloom(t, newDatabase(t), clock, directory)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	unmount := func() { must(errors.Join(os.Rename(directory, away), os.Mkdir(directory, 0o700))) }
+	must(os.Mkdir(directory, 0o700))
+	bloom.goodDays(t, 1)
+	unmount()
+	bloom.pass(t)
+	old := *bloom.status(t).Confirmation
+	must(errors.Join(os.Remove(directory), os.Rename(away, directory)))
+	clock.Advance(time.Hour)
+	bloom.goodDays(t, 1)
+	good := *bloom.status(t).LastGood
+	unmount()
+	bloom.pass(t)
+	if err := bloom.reader(t).ConfirmDirectory(t.Context(), old); !errors.Is(err, core.ErrBackupDirectoryChanged) {
+		t.Errorf("the old page confirmed the new failure: %v", err)
+	}
+	clock.Advance(time.Hour)
+	bloom.pass(t)
+	if made := names(t, directory); len(made) != 0 {
+		t.Errorf("Bloom wrote %q into the wrong directory", made)
+	}
+	must(bloom.reader(t).ConfirmDirectory(t.Context(), *bloom.status(t).Confirmation))
+	bloom.during = func(context.Context) error { return syscall.ENOSPC }
+	bloom.pass(t)
+	good.Missing = true
+	if now := bloom.status(t); now.Failure != core.BackupDirectoryFull || now.LastGood == nil || *now.LastGood != good || good.Size == 0 {
+		t.Errorf("after the confirmation and a failure, the status is %+v with %+v, want %+v", now, now.LastGood, good)
+	}
+}
+
 // testBackupConfirmationOnce: the operator confirms an exchanged directory, and the next run
 // fails for another reason. Later the wrong volume is there, and nobody confirmed that one.
 func testBackupConfirmationOnce(t *testing.T, newDatabase restoreDatabase) {
@@ -787,7 +850,12 @@ func testBackupOtherVolume(t *testing.T, newDatabase restoreDatabase) {
 	if made := names(t, directory); len(made) != 0 {
 		t.Errorf("Bloom wrote %q into the wrong place", made)
 	}
-	backupExec(t, bloom.pool, "UPDATE backup_schedule SET confirmed = TRUE, retry_at = NULL")
+	seen := *bloom.status(t).Confirmation
+	for _, want := range []error{nil, core.ErrBackupDirectoryChanged} { // The second click has nothing to do.
+		if err := bloom.reader(t).ConfirmDirectory(t.Context(), seen); !errors.Is(err, want) {
+			t.Errorf("ConfirmDirectory = %v, want %v", err, want)
+		}
+	}
 	bloom.pass(t)
 	bloom.failure(t, "")
 	if made := names(t, directory); len(made) != 1 || bloom.state(t).Confirmed {
