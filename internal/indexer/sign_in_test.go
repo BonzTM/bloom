@@ -818,11 +818,11 @@ func TestReviewAfterANewLoginForm(t *testing.T) {
 		if err != nil || changed.Definition.Version != "2" || changed.Failure != nil {
 			t.Fatalf("the review: %+v, %v", changed.Definition, err)
 		}
-		if h.world.accounts.made != 2 || h.uses(core.IndexerUseSignIn) != 1 || h.uses(core.IndexerUseUnsure) != 0 {
-			t.Errorf("%d sign-ins, and %d of them count", h.world.accounts.made, h.uses(core.IndexerUseSignIn))
+		if h.made() != 2 || h.uses(core.IndexerUseSignIn) != 1 || h.uses(core.IndexerUseUnsure) != 0 {
+			t.Errorf("%d sign-ins, and %d of them count", h.made(), h.uses(core.IndexerUseSignIn))
 		}
-		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.world.accounts.made != 2 {
-			t.Errorf("a search afterwards: %+v after %d sign-ins", alpha, h.world.accounts.made)
+		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.made() != 2 {
+			t.Errorf("a search afterwards: %+v after %d sign-ins", alpha, h.made())
 		}
 	})
 }
@@ -864,8 +864,8 @@ func TestReviewThatIsAskedToWait(t *testing.T) {
 		if _, err := h.service.Update(t.Context(), site.ID, 1, reviewed(newer)); indexer.FailureReason(err) != "limited" {
 			t.Errorf("the review: %v", err)
 		}
-		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.world.accounts.made != 1 {
-			t.Errorf("a search afterwards: %+v after %d sign-ins", alpha, h.world.accounts.made)
+		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.made() != 1 {
+			t.Errorf("a search afterwards: %+v after %d sign-ins", alpha, h.made())
 		}
 	})
 }
@@ -885,8 +885,8 @@ func TestFailedReviewLeavesTheSiteAlone(t *testing.T) {
 		if row := h.store.rows[site.ID]; row.Definition.Version != "v1" || row.Revision != 1 || row.Failure != nil {
 			t.Errorf("the site has %+v with the failure %+v", row.Definition, row.Failure)
 		}
-		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.world.accounts.made != 1 {
-			t.Errorf("a search afterwards: %+v after %d sign-ins", alpha, h.world.accounts.made)
+		if alpha := h.searchAt(t, h.searches)["Alpha"]; alpha.Found != 1 || h.made() != 1 {
+			t.Errorf("a search afterwards: %+v after %d sign-ins", alpha, h.made())
 		}
 	})
 }
