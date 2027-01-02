@@ -77,6 +77,7 @@ func runAlertSuite(t *testing.T, database func(*testing.T) config.DatabaseConfig
 		{"all indexers fail for a day, then one works", alertIndexersRecover},
 		{"indexers off", alertIndexersOff},
 		{"indexers fail while Bloom is stopped", alertIndexersStopped},
+		{"an indexer works once in between", alertIndexerWorksOnce},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			cfg := database(t)

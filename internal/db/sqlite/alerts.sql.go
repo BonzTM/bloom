@@ -267,7 +267,7 @@ VALUES (
     ?6, ?7, ?8, ?9
 )
 ON CONFLICT (id) DO UPDATE SET
-    name = excluded.name, reason = excluded.reason, opened_at = excluded.opened_at,
+    name = excluded.name, reason = excluded.reason, since = excluded.since, opened_at = excluded.opened_at,
     quiet = excluded.quiet, counted_ms = excluded.counted_ms
 `
 

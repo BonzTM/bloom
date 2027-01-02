@@ -233,6 +233,32 @@ func alertIndexersOff(r *alertRig) {
 	r.wantOpen(0)
 }
 
+// alertIndexerWorksOnce: an operator presses Test, and the site answers. Seconds later it is
+// away again. The looks at the alerts are 15 seconds apart, and none sees the good answer.
+func alertIndexerWorksOnce(r *alertRig) {
+	r.useIndexers()
+	defer r.start(&movedClock{})()
+	r.fail(siteIsAway, "Alpha", "Beta", "Gamma")
+	time.Sleep(25*time.Minute + time.Second)
+	alpha := r.sites()[0].ID
+	began := time.Now()
+	r.recover("Alpha")
+	if _, err := r.indexers.Test(r.Context(), alpha); err != nil {
+		r.Fatal(err)
+	}
+	r.set(func() { r.down["Alpha"] = &siteIsAway })
+	if _, err := r.indexers.Test(r.Context(), alpha); err == nil {
+		r.Fatal("the site works again")
+	}
+	if took := time.Since(began); took > 10*time.Second { // It began 4 seconds after a look.
+		r.Fatalf("the answer and the next failure took %s, so a look could see the answer", took)
+	}
+	time.Sleep(28 * time.Minute)
+	r.want("28 minutes after the good answer")
+	time.Sleep(4 * time.Minute)
+	r.want("32 minutes after the good answer", "wants opened")
+}
+
 func alertIndexersStopped(r *alertRig) {
 	r.useIndexers()
 	stop := r.start(&movedClock{})

@@ -80,6 +80,10 @@ func present(alert core.Alert, cause core.AlertCause, step time.Duration, at tim
 		return core.AlertChange{Alert: alert}
 	}
 	alert.Counted += step
+	if since := core.NormalizeTime(cause.Since); since.After(alert.Since) {
+		// The cause was away between two looks, and came back. Only its owner saw that.
+		alert.Since, alert.Counted = since, 0
+	}
 	if alert.Counted < cause.After || cause.Held {
 		return core.AlertChange{Alert: alert}
 	}

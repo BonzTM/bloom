@@ -56,7 +56,9 @@ type AlertCause struct {
 	// Reason is a short code. It never comes from the text of an error, which can
 	// hold an address or a key.
 	Reason string
-	// Since is when the cause began, if the owner knows it. It is only shown.
+	// Since is when the cause began, if the owner knows it. A later one than before says
+	// that the cause was away in between, so the time of an alert that is not open begins
+	// again. No other time counts from it.
 	Since time.Time
 	// After is how long the cause must last before the alert opens.
 	After time.Duration
