@@ -318,12 +318,9 @@ func (s *matrixSite) canSignIn() map[string]map[string]bool {
 // loaderColumns are what the loader of the definitions writes, soon after a new source.
 var loaderColumns = []string{"failures", "failure", "retry_at", "lease_token", "lease_expires_at"}
 
-// passingColumns differ in each run: the worker writes them soon after somebody sends a
-// download, and the mark and the fingerprint come from random values.
-var passingColumns = []string{
-	"mark", "fingerprint", "phase", "reason", "tries", "next_try_at", "claim_until", "intent_at", "updated_at",
-	"job_id", "job_state", "look", "looked_at", "look_number",
-}
+// passingColumns differ in each run: they come from random values, and holdSends writes the
+// last one.
+var passingColumns = []string{"mark", "fingerprint", "next_try_at"}
 
 // withoutPassing leaves these columns out of each new download.
 func withoutPassing(changes []records.Difference) []records.Difference {

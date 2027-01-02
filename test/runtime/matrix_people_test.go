@@ -630,6 +630,18 @@ func (s *matrixSite) giveRoles(ctx context.Context, t *testing.T) {
 	maps.Copy(s.shared, roles)
 }
 
+// holdSends makes each download that somebody sends wait for years. Otherwise the worker gets
+// its file, and sometimes that is before the matrix reads what the call changed, or during
+// the next call.
+var holdSends = map[string][]string{
+	"sqlite": {`CREATE TRIGGER hold_sends AFTER INSERT ON downloads
+		BEGIN UPDATE downloads SET next_try_at = '2100-01-01T00:00:00.000000Z' WHERE id = NEW.id; END`},
+	"postgres": {
+		`CREATE FUNCTION hold_sends() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.next_try_at := '2100-01-01T00:00:00Z'; RETURN NEW; END $$`,
+		`CREATE TRIGGER hold_sends BEFORE INSERT ON downloads FOR EACH ROW EXECUTE FUNCTION hold_sends()`,
+	},
+}
+
 // addDownloads leaves one that failed and one that is uncertain. The looks change neither,
 // because the client knows no job of theirs.
 func (s *matrixSite) addDownloads(ctx context.Context, t *testing.T) {
@@ -645,6 +657,11 @@ func (s *matrixSite) addDownloads(ctx context.Context, t *testing.T) {
 	pool := s.open(t)
 	defer func() { closeIt(t, pool.Close) }()
 	for _, statement := range []string{insert(s.shared["download"], "failed", "a"), insert(s.shared["uncertain download"], "uncertain", "b")} {
+		if _, err := pool.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range holdSends[s.database.Driver] {
 		if _, err := pool.ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)
 		}
