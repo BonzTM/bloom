@@ -227,14 +227,23 @@ func (s Site) request(ctx context.Context, run Run, path Path) (Request, error) 
 }
 
 // LoginRequest is how the definition asks whether the login is right, which costs the site
-// less than a search. It returns false when the definition has no such request.
+// less than a search. For a cookie, this is a page that looks different for a signed-in
+// person. It returns false when the definition has no such request.
 func (s Site) LoginRequest(ctx context.Context, now time.Time) (Request, Run, bool, error) {
 	login := s.Definition.Login
-	if login == nil || login.Method != loginByRequest || login.Path.Source == "" {
+	path := Path{OwnInputsOnly: true}
+	switch {
+	case login == nil:
+	case login.Method == loginByRequest:
+		path.Path, path.Inputs = login.Path, login.Inputs
+	case login.Method == loginByCookie && login.Test != nil:
+		path.Path = login.Test.Path
+	}
+	if path.Path.Source == "" {
 		return Request{}, Run{}, false, nil
 	}
 	run := Run{Now: now, Values: s.values(core.IndexerQuery{Mode: core.IndexerSearchText}), Encoding: s.Definition.Charset, Budget: NewBudget(maxOutputBytes)}
-	request, err := s.request(ctx, run, Path{Path: login.Path, Inputs: login.Inputs, OwnInputsOnly: true})
+	request, err := s.request(ctx, run, path)
 	if err == nil {
 		err = fillHeaders(ctx, run, login.Headers, request.Header)
 	}
@@ -251,7 +260,67 @@ func (s Site) Header(ctx context.Context, now time.Time) (http.Header, Run, erro
 
 func (s Site) header(ctx context.Context, run Run) (http.Header, error) {
 	headers := http.Header{}
-	return headers, fillHeaders(ctx, run, s.Definition.Search.Headers, headers)
+	if err := fillHeaders(ctx, run, s.Definition.Search.Headers, headers); err != nil {
+		return headers, err
+	}
+	if input, ok := s.Definition.cookieInput(); ok {
+		cookie, err := run.Fill(ctx, input.Value)
+		if err != nil {
+			return headers, fmt.Errorf("cookie: %w", err)
+		}
+		if cookie = plainCookie(cookie); cookie != "" {
+			headers.Set("Cookie", cookie)
+		}
+	}
+	return headers, nil
+}
+
+// loginByCookie is a login with the cookie of a browser, which goes along with each request.
+const loginByCookie = "cookie"
+
+func (d *Definition) cookieInput() (Input, bool) {
+	if d.Login == nil || d.Login.Method != loginByCookie {
+		return Input{}, false
+	}
+	index := slices.IndexFunc(d.Login.Inputs, func(input Input) bool { return strings.EqualFold(input.Name, "cookie") })
+	if index < 0 {
+		return Input{}, false
+	}
+	return d.Login.Inputs[index], true
+}
+
+// plainCookie takes away the name of the header, which a person easily copies too.
+func plainCookie(text string) string {
+	text = strings.TrimSpace(text)
+	if name, rest, found := strings.Cut(text, ":"); found && strings.EqualFold(name, "cookie") {
+		return strings.TrimSpace(rest)
+	}
+	return text
+}
+
+// cookieSecrets are the values in a cookie. A page can repeat one of them in a link, without
+// the others. Short ones are no secret, such as a language, or the number of an account.
+func cookieSecrets(text string) []core.SecretText {
+	var secrets []core.SecretText
+	for pair := range strings.SplitSeq(plainCookie(text), ";") {
+		_, value, _ := strings.Cut(pair, "=")
+		value = strings.Trim(strings.TrimSpace(value), `"`)
+		decoded, err := url.PathUnescape(value)
+		for index, each := range []string{value, decoded} {
+			if len(each) >= minCookieSecret && (index == 0 || err == nil && decoded != value) {
+				secrets = append(secrets, core.NewSecretText(each))
+			}
+		}
+	}
+	return secrets
+}
+
+const minCookieSecret = 8
+
+// ByCookie reports whether the site knows the account by the cookie of a browser.
+func (s Site) ByCookie() bool {
+	_, ok := s.Definition.cookieInput()
+	return ok
 }
 
 func fillHeaders(ctx context.Context, run Run, from []Input, into http.Header) error {
@@ -341,6 +410,9 @@ func (s Site) Secrets() []core.SecretText {
 		entered := s.entered(setting)
 		if entered != "" && (setting.Secret() || slices.Contains(s.SecretNames, setting.Name)) {
 			secrets = append(secrets, core.NewSecretText(entered))
+			if s.ByCookie() {
+				secrets = append(secrets, cookieSecrets(entered)...)
+			}
 		}
 	}
 	return secrets
@@ -353,9 +425,7 @@ const loginByRequest = "get"
 // It is empty when the site can work.
 func (d *Definition) Missing() string {
 	switch {
-	case d.Login != nil && d.Login.Method == "cookie":
-		return "Bloom cannot use the cookie of a browser yet"
-	case d.Login != nil && d.Login.Method != loginByRequest:
+	case d.Login != nil && d.Login.Method != loginByRequest && d.Login.Method != loginByCookie:
 		return "Bloom cannot fill in a login form yet"
 	case d.Download != nil:
 		return "Bloom cannot open a page before a download yet"

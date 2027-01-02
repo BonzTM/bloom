@@ -98,6 +98,20 @@ func (c *Client) Capabilities(ctx context.Context) (core.IndexerCapabilities, er
 	return offered, nil
 }
 
+// LooksAtLogin reports whether a page of the site shows if it still knows the account. A
+// search does not show that when the site knows it by the cookie of a browser: with an old
+// one, it can look like an empty list.
+func (c *Client) LooksAtLogin() bool { return c.site.ByCookie() && c.site.Definition.Login.Test != nil }
+
+// LookAtLogin makes one call to that page.
+func (c *Client) LookAtLogin(ctx context.Context) error {
+	request, run, _, err := c.site.LoginRequest(ctx, c.clock.Now())
+	if err != nil {
+		return fmt.Errorf("build the look at the login: %w", err)
+	}
+	return c.login(ctx, request, run)
+}
+
 // login looks only for a refusal. What else the answer has does not matter.
 func (c *Client) login(ctx context.Context, request definition.Request, run definition.Run) error {
 	const operation = "login"
@@ -107,7 +121,7 @@ func (c *Client) login(ctx context.Context, request definition.Request, run defi
 		return reply.GuardFailure(operation, err)
 	}
 	kind := reply.StatusKind(response.Status)
-	refused, err := c.reader.RefusesLogin(ctx, c.site.Definition, run, response.Body)
+	refused, err := c.refusesLook(ctx, run, response.Body)
 	switch {
 	case err == nil && refused:
 		kind = core.IndexerUnauthorized
@@ -115,6 +129,23 @@ func (c *Client) login(ctx context.Context, request definition.Request, run defi
 		return fmt.Errorf("look for a refused login: %w", err)
 	case kind == "":
 		return nil
+	}
+	return c.failure(operation, kind, response)
+}
+
+func (c *Client) refusesLook(ctx context.Context, run definition.Run, page []byte) (bool, error) {
+	if !c.site.ByCookie() {
+		return c.reader.RefusesLogin(ctx, c.site.Definition, run, page)
+	}
+	known, err := c.reader.KnowsLogin(ctx, c.site.Definition, run, page)
+	return !known, err
+}
+
+// failure is the error of an answer. A refused cookie has its own kind, because the operator
+// has to do something else than for a key.
+func (c *Client) failure(operation string, kind core.IndexerErrorKind, response outbound.Response) *core.IndexerError {
+	if kind == core.IndexerUnauthorized && c.site.ByCookie() {
+		kind = core.IndexerNeedsCookie
 	}
 	failed := reply.Failure(operation, kind)
 	failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
@@ -201,9 +232,7 @@ func (c *Client) ask(ctx context.Context, request definition.Request, run defini
 	case kind == "":
 		return answer, nil
 	}
-	failed := reply.Failure(operation, kind)
-	failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
-	return asked{}, failed
+	return asked{}, c.failure(operation, kind, response)
 }
 
 // kindOfReading says why there are no results in an answer that arrived. Only an answer of
@@ -342,9 +371,7 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 	} else if c.refuses(ctx, run, response.Body) {
 		kind = core.IndexerUnauthorized
 	}
-	failed := reply.Failure(operation, kind)
-	failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
-	return core.IndexerFile{}, failed
+	return core.IndexerFile{}, c.failure(operation, kind, response)
 }
 
 // refuses reports whether an answer that is no file is what the site shows for a wrong key.

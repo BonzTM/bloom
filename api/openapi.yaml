@@ -8942,13 +8942,13 @@ components:
           properties:
             code: { const: indexer_check_failed }
             reason:
-              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, malformed, limited, unavailable, timeout, too_large, rejected, gone, certificate,
+              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, malformed, limited, unavailable, timeout, too_large, rejected, gone, certificate,
                 invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address]
         - title: An indexer site that gets no call for now
           properties:
             code: { const: indexer_site_waits }
             reason:
-              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, malformed, limited, unavailable, timeout, too_large, rejected, gone, certificate,
+              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, malformed, limited, unavailable, timeout, too_large, rejected, gone, certificate,
                 invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, daily_limit]
       properties:
         code:

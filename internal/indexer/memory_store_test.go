@@ -194,6 +194,14 @@ func (s *memoryStore) AddIndexerUse(_ context.Context, use core.IndexerUse) erro
 	return nil
 }
 
+func (s *memoryStore) IndexerUsedSince(_ context.Context, siteID string, kind core.IndexerUseKind, since time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.uses, func(use core.IndexerUse) bool {
+		return use.SiteID == siteID && use.Kind == kind && use.At.After(since)
+	}), nil
+}
+
 func (s *memoryStore) RemoveIndexerUse(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

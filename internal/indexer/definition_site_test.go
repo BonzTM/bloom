@@ -74,6 +74,20 @@ type definedSite struct {
 	values map[string]string
 }
 
+func (s *definedSite) LooksAtLogin() bool { return s.world.byCookie }
+
+func (s *definedSite) LookAtLogin(ctx context.Context) error {
+	s.world.mu.Lock()
+	takes := s.world.lookTakes
+	s.world.mu.Unlock()
+	select {
+	case <-time.After(takes):
+	case <-ctx.Done():
+		return &core.IndexerError{Operation: "look", Kind: core.IndexerTimeout, Err: ctx.Err()}
+	}
+	return s.call(ctx, "look")
+}
+
 func (s *definedSite) HoldsSecret(text string) bool {
 	return s.values["apikey"] != "" && strings.Contains(text, s.values["apikey"])
 }

@@ -128,6 +128,9 @@ const (
 	// IndexerMissingCredentials reports that Bloom does not have the keys of the site any more,
 	// for example because an older version wrote over them. The site got no call.
 	IndexerMissingCredentials IndexerErrorKind = "missing_credentials"
+	// IndexerNeedsCookie reports that the site does not know the cookie of the browser any more,
+	// or never did. Only the operator can enter a new one.
+	IndexerNeedsCookie IndexerErrorKind = "needs_cookie"
 	// IndexerTooLarge reports an answer over the size limit.
 	IndexerTooLarge IndexerErrorKind = "too_large"
 	// IndexerGone reports that the site does not have the file of a release any more. Only

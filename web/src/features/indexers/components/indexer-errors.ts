@@ -11,6 +11,8 @@ const REASONS: Readonly<Record<string, string>> = {
     "Only a newer version of Bloom can use the definition of this site, so Bloom makes no call.",
   missing_credentials:
     "Bloom has no key for this site any more. Edit the site and enter its key again.",
+  needs_cookie:
+    "The site does not know you by this cookie any more. Sign in there with your browser, and enter the new cookie.",
   wrong_protocol:
     "The site answers, but for the other kind. Choose the other kind and try again.",
   malformed:

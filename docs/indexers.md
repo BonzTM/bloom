@@ -127,7 +127,7 @@ The list says why, since when, and when Bloom tries again. The other sites go on
 | the first failure | 1 minute |
 | more failures in a row | 5, 10, 20, 40, and then 60 minutes |
 | a site that says how long to wait | as long as it says, up to 24 hours |
-| a refused or missing API key | 6 hours |
+| a refused or missing API key, or an old cookie | 6 hours |
 
 Bloom then checks the site with its next regular call, which can be up to 15 minutes later. **Test**
 does not wait: it asks the site now, and a good answer ends the wait. A restart of Bloom keeps the
@@ -136,6 +136,20 @@ waits.
 **Needs a newer version of Bloom** is no failure. It stands at a site whose definition only a later version
 can use, for example after you went back one version. Bloom does not call the site, and tries it again after
 the next upgrade.
+
+## Sites that need the cookie of your browser
+
+Some sites know you only by the cookie of your browser. For such a site:
+
+1. Sign in to the site with your browser.
+2. Copy the whole value of the header `Cookie` from a request to the site. The developer tools of the browser show it.
+3. Enter it as the cookie of the site. When the site also asks for the User-Agent, copy that one from the same browser.
+
+Bloom stores the cookie encrypted, and sends it only to the address of the site. It does not keep a new
+cookie that the site sends. A session can end, and then the site often shows an empty list and no error.
+So Bloom also opens a page that only a signed-in person sees: in each test and regular check, and after a search
+without results, at most once in 15 minutes. This does not count for your limit in Bloom, but the site may count
+it. When the site does not know you any more, it says that it needs a new cookie, and Bloom waits.
 
 ## Definitions of sites without an API
 

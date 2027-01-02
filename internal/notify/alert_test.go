@@ -81,6 +81,7 @@ func TestAlertMessagesOfSitesWithADefinition(t *testing.T) {
 	t.Parallel()
 	for reason, want := range map[string]string{
 		"missing_credentials":   " Bloom has no key for it any more.",
+		"needs_cookie":          " It needs a new cookie of your browser.",
 		"unreadable_definition": " This version of Bloom cannot use its definition.",
 	} {
 		delivery := alertDelivery(core.NotificationEventAlertOpened, "Alpha")
