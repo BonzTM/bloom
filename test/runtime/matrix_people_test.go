@@ -4,6 +4,7 @@ package runtime_test
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -346,7 +347,7 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	// Everybody makes keys and a search while they hold this role. giveRoles takes it back,
 	// and the keys and the searches stay.
 	var keys struct{ ID string }
-	s.do(ctx, t, http.StatusCreated, "keys-role", http.MethodPost, "/roles", object{"name": "matrix keys", "permissions": []string{"api_keys.manage.own", "releases.search"}}, &keys)
+	s.do(ctx, t, http.StatusCreated, "keys-role", http.MethodPost, "/roles", object{"name": "matrix keys", "permissions": []string{"api_keys.manage.own", "releases.search", "downloads.manage"}}, &keys)
 	s.shared["keys role"] = keys.ID
 	s.do(ctx, t, http.StatusOK, "matrix-sign-in", http.MethodPut, "/media-servers/"+s.serverID+"/sign-in", object{"enabled": true, "match_usernames": false}, nil)
 	s.do(ctx, t, http.StatusOK, "matrix-help", http.MethodPut, "/media-servers/"+s.serverID+"/signup-help", object{"text": "How to begin"}, nil)
@@ -365,6 +366,7 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	s.shared["indexer site"], s.shared["spare indexer site"] = s.addIndexer(ctx, t, "Matrix site").ID, s.addIndexer(ctx, t, "Spare site").ID
 	s.switchModule(ctx, t, "downloaders", true)
 	s.shared["download client"], s.shared["spare download client"] = s.addClient(ctx, t, "Matrix client").ID, s.addClient(ctx, t, "Spare client").ID
+	s.addDownloads(ctx, t)
 }
 
 // addMailChannel lets Bloom send mails to the stand-in.
@@ -626,4 +628,45 @@ func (s *matrixSite) giveRoles(ctx context.Context, t *testing.T) {
 		}
 	}
 	maps.Copy(s.shared, roles)
+}
+
+// holdSends makes each download that somebody sends wait for years. Otherwise the worker gets
+// its file, and sometimes that is before the matrix reads what the call changed, or during
+// the next call.
+var holdSends = map[string][]string{
+	"sqlite": {`CREATE TRIGGER hold_sends AFTER INSERT ON downloads
+		BEGIN UPDATE downloads SET next_try_at = '2100-01-01T00:00:00.000000Z' WHERE id = NEW.id; END`},
+	"postgres": {
+		`CREATE FUNCTION hold_sends() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.next_try_at := '2100-01-01T00:00:00Z'; RETURN NEW; END $$`,
+		`CREATE TRIGGER hold_sends BEFORE INSERT ON downloads FOR EACH ROW EXECUTE FUNCTION hold_sends()`,
+	},
+}
+
+// addDownloads leaves one that failed and one that is uncertain. The looks change neither,
+// because the client knows no job of theirs.
+func (s *matrixSite) addDownloads(ctx context.Context, t *testing.T) {
+	t.Helper()
+	const at = "'2026-03-04T05:06:07.000000Z'"
+	insert := func(id, phase, mark string) string {
+		return `INSERT INTO downloads (id, client_id, client_kind, client_name, site_id, site_name, protocol, fingerprint, release_name,
+			mark, phase, next_try_at, claim_until, intent_at, restores_seen, created_at, updated_at)
+			SELECT '` + id + `', '` + s.shared["download client"] + `', 'sabnzbd', 'Matrix client', 'gone', 'Removed site', 'newznab', '` + id + `', 'Old release',
+			'bloom-` + strings.Repeat(mark, 26) + `', '` + phase + `', ` + at + `, ` + at + `, ` + at + `, COUNT(*), ` + at + `, ` + at + ` FROM restores`
+	}
+	s.shared["download"], s.shared["uncertain download"] = "00000000-0000-4000-8000-0000000000d1", "00000000-0000-4000-8000-0000000000d2"
+	pool := s.open(t)
+	defer func() { closeIt(t, pool.Close) }()
+	for _, statement := range []string{insert(s.shared["download"], "failed", "a"), insert(s.shared["uncertain download"], "uncertain", "b")} {
+		if _, err := pool.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range holdSends[s.database.Driver] {
+		if _, err := pool.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.ExecContext(ctx, "UPDATE downloads SET sealed_ref = $1", bytes.Repeat([]byte{0, 1, 255}, 8)); err != nil {
+		t.Fatal(err)
+	}
 }

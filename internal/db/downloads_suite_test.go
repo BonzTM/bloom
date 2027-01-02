@@ -154,7 +154,7 @@ func testDownloadRecord(t *testing.T, s *downloadSuite) {
 	if err != nil || !created {
 		t.Fatalf("CreateDownload = %t, %v", created, err)
 	}
-	want.ClientName, want.Phase, want.NextTryAt, want.UpdatedAt = "Client", core.DownloadWaiting, siteStart, siteStart
+	want.AccountName, want.ClientName, want.Phase, want.NextTryAt, want.UpdatedAt = "sender", "Client", core.DownloadWaiting, siteStart, siteStart
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("stored %+v\nwant   %+v", got, want)
 	}

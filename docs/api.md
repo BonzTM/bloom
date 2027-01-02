@@ -44,8 +44,8 @@ the next page. A cursor works only with the same filters and order.
 
 ## Turn a module on or off
 
-New areas of Bloom start off. `GET /api/v1/modules` lists them. An account with `releases.search` but without
-`admin.settings` sees only their names and whether they are on. This turns one on or off for an
+New areas of Bloom start off. `GET /api/v1/modules` lists them. An account with `releases.search` or
+`downloads.manage` but without `admin.settings` sees only their names and whether they are on. This turns one on or off for an
 account with `admin.settings`:
 
 ```bash
@@ -188,7 +188,37 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
 - `409` with `download_client_in_use` means that downloads still need the client: for a deletion, those that wait,
   are being sent, or are uncertain, and for another `kind` also those that it has not finished.
 
-Bloom sends no releases to a client yet. It only watches them.
+## Send a release to a download client
+
+This needs `downloads.manage`, and for sending also `releases.search`. Both are new, and only the `owner` role has
+them. Take the `id` of a result of your own search, and the `id` of a client:
+
+```bash
+curl -sS -b bloom.cookies https://bloom.example.com/api/v1/downloaders/targets
+curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
+  -d '{"release_id":"RESULT","client_id":"CLIENT"}' https://bloom.example.com/api/v1/downloaders/downloads
+```
+
+- The answer is `201` at once, and Bloom sends the release then. While the same release is open at this client, the
+  answer is `200` with that download, so a second click makes no second job.
+- `phase` of `GET /api/v1/downloaders/downloads/{id}` says what Bloom knows:
+
+  | `phase` | Meaning |
+  |---|---|
+  | `waiting` | there is no job yet. `reason` and `next_try_at` say why, and when Bloom tries again |
+  | `sending` | the call to the client runs |
+  | `uncertain` | the client can have the job, because its answer was lost. Bloom looks for it and never sends it again |
+  | `following` | the client has the job. `job` has its state, also while the client is away |
+  | `failed` | the client or the site refused for good |
+  | `given_up` | a person ended it |
+
+- `POST …/{id}/send-again` is for an `uncertain` one. WARNING: when the client has the first job all the same, this
+  makes a second one.
+- `POST …/{id}/give-up` ends one that waits, is uncertain, or failed. It changes nothing at the client.
+- `409` with `download_in_other_phase` means that the phase does not allow the action now. `409` with
+  `download_open` means that another download of the release runs at this client.
+- After the restore of a backup, each download that waited there is `uncertain`, because it can have been sent
+  after the backup.
 
 ## Handle errors
 

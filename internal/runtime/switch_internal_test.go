@@ -465,6 +465,46 @@ func TestTheEndOfBloomEndsACallUnderWay(t *testing.T) {
 	}
 }
 
+// Only a call that is marked outlasts the stop of Bloom, and its caller ends it. The switch
+// ends it as any other one.
+func TestAMarkedCallOutlastsTheEndOfBloom(t *testing.T) {
+	const own = 3 * time.Second
+	for name, off := range map[string]bool{"Bloom stops": false, "the module goes off": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store := &switchStore{on: true}
+				gate := trialGate(store)
+				var took time.Duration
+				stop, _ := startTrial(t, gate, worker{name: "sender", run: func(ctx context.Context) error {
+					longer := core.AllowAfterStop(context.WithoutCancel(ctx))
+					return gate.Do(longer, func(call context.Context) error {
+						<-ctx.Done()
+						began, limit := time.Now(), own
+						if off {
+							limit = time.Hour
+						}
+						select {
+						case <-call.Done():
+						case <-time.After(limit):
+						}
+						took = time.Since(began)
+						return nil
+					})
+				}})
+				time.Sleep(time.Second)
+				if off {
+					store.set(false, nil, 0)
+					time.Sleep(gate.timings.settle + gate.timings.drain + time.Second)
+				}
+				stop()
+				if want := map[bool]time.Duration{false: own, true: gate.timings.drain}[off]; took != want {
+					t.Errorf("the call went on for %s, want %s", took, want)
+				}
+			})
+		})
+	}
+}
+
 // newestFirst is a context whose end reaches first what was derived from it last. Go
 // promises no order.
 type newestFirst struct {

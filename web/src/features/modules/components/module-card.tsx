@@ -21,7 +21,7 @@ const KNOWN: Readonly<Record<string, Known>> = {
   downloaders: {
     label: "Downloaders",
     about:
-      "Connects Bloom to your download clients. It watches them, and gives them nothing yet. It needs Indexers. While it is off, Bloom calls no client and keeps what you set up.",
+      "Connects Bloom to your download clients. It sends them releases from a search, and follows the downloads. It needs Indexers. While it is off, Bloom calls no client and keeps what you set up.",
     page: { to: "/admin/download-clients", label: "Set up download clients" },
   },
 };

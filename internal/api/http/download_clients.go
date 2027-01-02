@@ -272,6 +272,10 @@ func downloadClientErrorClass(err error) (int, string, bool) {
 	switch {
 	case errors.Is(err, core.ErrDownloadClientChanged):
 		return http.StatusConflict, codeDownloadClientChanged, true
+	case errors.Is(err, core.ErrDownloadOpen):
+		return http.StatusConflict, codeDownloadOpen, true
+	case errors.Is(err, core.ErrDownloadPhase):
+		return http.StatusConflict, codeDownloadPhase, true
 	case errors.Is(err, core.ErrDownloadClientInUse):
 		return http.StatusConflict, codeDownloadClientInUse, true
 	case errors.Is(err, core.ErrModuleOff) || errors.Is(err, core.ErrNotFound): // Each can end a check in the middle.

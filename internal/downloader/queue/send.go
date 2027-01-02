@@ -7,6 +7,7 @@ import (
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/downloader"
+	"github.com/BonzTM/bloom/internal/outbound"
 )
 
 // sendAll sends one after the other, because a client takes them in this order. A client that
@@ -97,7 +98,9 @@ func (s *Service) deliver(ctx context.Context, claim core.DownloadClaim, downloa
 }
 
 func (s *Service) add(ctx context.Context, client Client, download core.Download, addition core.DownloadAddition) core.DownloadOutcome {
-	limited, cancel := context.WithTimeout(ctx, addLimit)
+	// The client can have the job already. So a stop leaves it some seconds for the answer, and
+	// a download that is under way need not become uncertain.
+	limited, cancel := outbound.Outlast(core.AllowAfterStop(ctx), addLimit, addAfterStop)
 	defer cancel()
 	id, err := client.Add(limited, addition)
 	if err == nil {
@@ -127,7 +130,7 @@ func (s *Service) readyClient(ctx context.Context, download core.Download) (Clie
 		return nil, &clientError{err}
 	}
 	if !registered.Kind.Takes(download.Release.Protocol) {
-		return nil, errOtherProtocol
+		return nil, ErrOtherProtocol
 	}
 	limited, cancel := context.WithTimeout(ctx, readyLimit)
 	defer cancel()

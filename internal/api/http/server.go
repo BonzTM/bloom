@@ -225,6 +225,7 @@ type Server struct {
 	alerts                 core.AlertReader
 	trails                 trailReader
 	downloadClients        downloadClients
+	downloads              downloads
 	definitionSets         definitionSets
 	definitionCatalog      definitionCatalog
 	downloadManagerReader  downloadManagerReader
@@ -332,6 +333,8 @@ type Deps struct {
 	Trails trailReader
 	// DownloadClients keeps the clients of the downloaders module.
 	DownloadClients downloadClients
+	// Downloads sends releases to them.
+	Downloads downloads
 	// DefinitionSets keeps the definitions of sites without an API.
 	DefinitionSets definitionSets
 	// DefinitionCatalog tells which sites the definitions describe.
@@ -549,6 +552,7 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		alerts:                 deps.Alerts,
 		trails:                 deps.Trails,
 		downloadClients:        deps.DownloadClients,
+		downloads:              deps.Downloads,
 		definitionSets:         deps.DefinitionSets,
 		definitionCatalog:      deps.DefinitionCatalog,
 		downloadManagerReader:  deps.DownloadManagerReader,

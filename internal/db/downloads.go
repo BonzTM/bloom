@@ -135,7 +135,7 @@ func sqliteDownloadRow(row sqlite.GetDownloadRow) (postgres.GetDownloadRow, erro
 	intent, intentErr := parseSQLiteNullableTime(row.IntentAt)
 	looked, lookedErr := parseSQLiteNullableTime(row.LookedAt)
 	return postgres.GetDownloadRow{
-		ID: row.ID, AccountID: row.AccountID, ClientID: row.ClientID, ClientKind: row.ClientKind, ClientName: row.ClientName,
+		ID: row.ID, AccountID: row.AccountID, AccountName: row.AccountName, ClientID: row.ClientID, ClientKind: row.ClientKind, ClientName: row.ClientName,
 		ClientGone: int32(row.ClientGone), Category: row.Category, SiteID: row.SiteID, SiteName: row.SiteName, //nolint:gosec // 0 or 1.
 		Protocol: row.Protocol, Fingerprint: row.Fingerprint, ReleaseName: row.ReleaseName, Size: row.Size, Title: row.Title,
 		SealedRef: row.SealedRef, Mark: row.Mark, Replaces: row.Replaces, Phase: row.Phase, Reason: row.Reason, Tries: row.Tries,
@@ -146,7 +146,7 @@ func sqliteDownloadRow(row sqlite.GetDownloadRow) (postgres.GetDownloadRow, erro
 
 func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
 	download := core.Download{
-		ID: row.ID, AccountID: row.AccountID.String, ClientID: row.ClientID, ClientKind: core.DownloadClientKind(row.ClientKind),
+		ID: row.ID, AccountID: row.AccountID.String, AccountName: row.AccountName, ClientID: row.ClientID, ClientKind: core.DownloadClientKind(row.ClientKind),
 		ClientName: row.ClientName, ClientGone: row.ClientGone != 0, Category: row.Category,
 		Release: core.DownloadRelease{
 			SiteID: row.SiteID, SiteName: row.SiteName, Protocol: core.IndexerProtocol(row.Protocol), Fingerprint: row.Fingerprint,

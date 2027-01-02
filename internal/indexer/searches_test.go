@@ -231,13 +231,16 @@ func TestTheEndOfAResult(t *testing.T) {
 		id := h.start(t)
 		time.Sleep(time.Minute)
 		release := core.ReleaseID(id, 0)
-		if got, err := h.searches.FindRelease(t.Context(), release); err != nil || got.Title != "one" || got.AccountID != searcher || got.Ref.Sealed.Reveal() == "" {
+		if got, err := h.searches.FindRelease(t.Context(), searcher, release); err != nil || got.Title != "one" || got.AccountID != searcher || got.Ref.Sealed.Reveal() == "" {
 			t.Errorf("FindRelease = %+v, %v", got, err)
 		}
 		time.Sleep(24 * time.Hour)
 		_, getErr := h.searches.Get(t.Context(), searcher, id)
-		if _, err := h.searches.FindRelease(t.Context(), release); !errors.Is(err, core.ErrReleaseExpired) || !errors.Is(getErr, core.ErrReleaseExpired) {
+		if _, err := h.searches.FindRelease(t.Context(), searcher, release); !errors.Is(err, core.ErrReleaseExpired) || !errors.Is(getErr, core.ErrReleaseExpired) {
 			t.Errorf("after a day: %v and %v", err, getErr)
+		}
+		if _, err := h.searches.FindRelease(t.Context(), "somebody else", release); !errors.Is(err, core.ErrNotFound) {
+			t.Errorf("the expired result of somebody else: %v", err)
 		}
 		time.Sleep(time.Hour)
 		if left, err := h.kept.ListReleases(t.Context(), id, nil, 10); err != nil || len(left) != 0 {
@@ -245,7 +248,7 @@ func TestTheEndOfAResult(t *testing.T) {
 		}
 		time.Sleep(6 * 24 * time.Hour)
 		for _, unknown := range []string{release, "nonsense", id, id + ".x"} {
-			if _, err := h.searches.FindRelease(t.Context(), unknown); !errors.Is(err, core.ErrNotFound) {
+			if _, err := h.searches.FindRelease(t.Context(), searcher, unknown); !errors.Is(err, core.ErrNotFound) {
 				t.Errorf("after a week, %q: %v", unknown, err)
 			}
 		}
@@ -277,7 +280,7 @@ func TestAResultKnowsTheTitleOfItsSearch(t *testing.T) {
 			t.Fatal(err)
 		}
 		time.Sleep(10 * time.Second)
-		release, err := h.searches.FindRelease(t.Context(), core.ReleaseID(search.ID, 0))
+		release, err := h.searches.FindRelease(t.Context(), searcher, core.ReleaseID(search.ID, 0))
 		want := core.WantedTitle{Kind: core.MediaKindMovie, TMDBID: 10428, Name: "Hackers", Year: 1995}
 		if err != nil || release.Wanted != want || release.Title != "one" {
 			t.Errorf("FindRelease = %q for %+v, %v, want %+v", release.Title, release.Wanted, err, want)

@@ -28,6 +28,8 @@ type Indexer struct {
 	*Server
 
 	trouble atomic.Bool
+	fetched atomic.Pointer[func()]
+	size    atomic.Int64
 }
 
 // Trouble makes /busy ask for a wait of 10 minutes, /picky refuse its key, /broken fail, and
@@ -92,12 +94,61 @@ func NewIndexer(ctx context.Context, host string) (*Indexer, error) {
 	})
 	mux.HandleFunc("GET /three/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, three.String()) })
 	addTracker(mux)
+	mux.HandleFunc("GET /many-nzb/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-nzb")) })
+	mux.HandleFunc("GET /many-torrents/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-bittorrent")) })
+	mux.HandleFunc("GET /file/{kind}/{number}", sites.file)
 	server, err := serve(ctx, host, mux)
 	if err != nil {
 		return nil, err
 	}
 	sites.Server = server
 	return sites, nil
+}
+
+// ManyReleases is how many results /many-nzb and /many-torrents have, from "Release 1" on.
+const ManyReleases = 90
+
+// many lists releases whose files the site has itself.
+func many(r *http.Request, kind string) string {
+	var items strings.Builder
+	folder := "nzb"
+	if kind == "application/x-bittorrent" {
+		folder = "torrent"
+	}
+	for number := 1; number <= ManyReleases; number++ {
+		link := fmt.Sprintf("http://%s/file/%s/%d?apikey=%s", r.Host, folder, number, IndexerKey)
+		fmt.Fprintf(&items, `<item><title>Release %[1]d</title><guid>%[1]d</guid><link>%[2]s</link><enclosure url="%[2]s" length="1000" type="%[3]s"/></item>`, number, link, kind)
+	}
+	return items.String()
+}
+
+// TorrentOf is the file of a release of /many-torrents.
+func TorrentOf(number string) []byte {
+	name := "release-" + number
+	return fmt.Appendf(nil, "d4:infod6:lengthi16384e4:name%d:%s12:piece lengthi16384e6:pieces20:%see", len(name), name, strings.Repeat("x", 20))
+}
+
+// Fetched runs once, while the site has the question for a file and has not answered.
+func (i *Indexer) Fetched(run func()) { i.fetched.Store(&run) }
+
+// FileSize makes each file about this large.
+func (i *Indexer) FileSize(size int64) { i.size.Store(size) }
+
+func (i *Indexer) file(w http.ResponseWriter, r *http.Request) {
+	if run := i.fetched.Swap(nil); run != nil {
+		(*run)()
+	}
+	if r.URL.Query().Get("apikey") != IndexerKey {
+		http.Error(w, "no key", http.StatusForbidden)
+		return
+	}
+	number := r.PathValue("number")
+	if r.PathValue("kind") == "torrent" {
+		writeText(w, "application/x-bittorrent", string(TorrentOf(number)))
+		return
+	}
+	writeText(w, "application/x-nzb", `<?xml version="1.0" encoding="UTF-8"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"><file subject="Release `+number+`"><segments><segment number="1">`+
+		strings.Repeat("a", int(i.size.Load()))+`@x</segment></segments></file></nzb>`)
 }
 
 const refusedKey = `<?xml version="1.0" encoding="UTF-8"?><error code="100" description="Incorrect user credentials"/>`

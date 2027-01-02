@@ -132,6 +132,7 @@ type queueHarness struct {
 	clock    *testutil.FakeClock
 	queue    *queue.Service
 	restored func(at time.Time)
+	account  func(t *testing.T, id string)
 }
 
 // Use opens the program of a client, as the registry does.
@@ -191,6 +192,12 @@ func newQueueHarness(t *testing.T) *queueHarness {
 				t.Fatal(err)
 			}
 		},
+	}
+	h.account = func(t *testing.T, id string) {
+		t.Helper()
+		if _, err := pool.ExecContext(t.Context(), "INSERT INTO accounts (id, username, username_key, created_at) VALUES (?, ?, ?, '2026-03-04T05:06:07.000000Z')", id, id, id); err != nil {
+			t.Fatal(err)
+		}
 	}
 	h.queue = h.process(t)
 	return h
@@ -890,5 +897,81 @@ func TestQueueHasOneFileAtATime(t *testing.T) {
 	}
 	if most.Load() != 1 {
 		t.Errorf("%d files were in memory at once", most.Load())
+	}
+}
+
+// foundReleases has the results of searches. The key is the ID of a result.
+type foundReleases map[string]core.FoundRelease
+
+func (f foundReleases) FindRelease(_ context.Context, accountID, id string) (core.FoundRelease, error) {
+	release, ok := f[id]
+	switch {
+	case !ok:
+		return core.FoundRelease{}, core.ErrReleaseExpired
+	case release.AccountID != accountID:
+		return core.FoundRelease{}, core.ErrNotFound
+	default:
+		return release, nil
+	}
+}
+
+func TestDeskSendsWhatTheAccountFound(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	sabnzbd, qbittorrent := h.client(t, "SABnzbd", core.DownloadClientSABnzbd), h.client(t, "qBittorrent", core.DownloadClientQBittorrent)
+	season := 2
+	release := core.FoundRelease{
+		AccountID: "one", SiteID: "site", SiteName: "Site", Protocol: core.IndexerNewznab, Title: "A.Release", Size: 7, Fingerprint: "print",
+		Wanted: core.WantedTitle{Kind: core.MediaKindSeries, TMDBID: 5, Name: "Zoë", Season: &season}, Ref: core.ReleaseRef{SiteID: "site", Sealed: core.NewSecretText("sealed")},
+	}
+	again := release // A second search finds it with another ID.
+	desk, deskErr := queue.NewDesk(h.store, foundReleases{"first": release, "second": again}, h.clients, h.clock)
+	if deskErr != nil {
+		t.Fatal(deskErr)
+	}
+	for name, test := range map[string]struct {
+		account, release string
+		client           *program
+		want             error
+	}{
+		"somebody else found it":    {"two", "first", sabnzbd, core.ErrNotFound},
+		"the result is a day old":   {"one", "old", sabnzbd, core.ErrReleaseExpired},
+		"the client takes torrents": {"one", "first", qbittorrent, queue.ErrOtherProtocol},
+	} {
+		if _, _, err := desk.Send(t.Context(), test.account, test.release, h.idOf(t, test.client)); !errors.Is(err, test.want) {
+			t.Errorf("%s: %v, want %v", name, err, test.want)
+		}
+	}
+	if _, _, err := desk.Send(t.Context(), "one", "first", newID(t)); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("a client that is gone: %v", err)
+	}
+	h.account(t, "one")
+	first, created, sendErr := desk.Send(t.Context(), "one", "first", h.idOf(t, sabnzbd))
+	if sendErr != nil || !created || first.Release.Title.Name != "Zoë" || *first.Release.Title.Season != 2 || first.Release.Name != "A.Release" || first.AccountName != "one" {
+		t.Fatalf("Send = %+v, %t, %v", first, created, sendErr)
+	}
+	if second, more, err := desk.Send(t.Context(), "one", "second", h.idOf(t, sabnzbd)); err != nil || more || second.ID != first.ID {
+		t.Errorf("the same release after a second search = %s, %t, %v, want %s", second.ID, more, err, first.ID)
+	}
+	if _, err := desk.SendAgain(t.Context(), "one", first.ID); !errors.Is(err, core.ErrDownloadPhase) {
+		t.Errorf("Send again of one that waits: %v", err)
+	}
+	sabnzbd.answer = clientFailure(core.DownloadClientTimeout, core.DownloadUncertain)
+	h.pass(t, 0)
+	sabnzbd.set(func(p *program) { p.answer = nil })
+	next, againErr := desk.SendAgain(t.Context(), "one", first.ID)
+	if againErr != nil || next.Replaces != first.ID || next.Mark == first.Mark || next.Release.Title.Name != "Zoë" {
+		t.Fatalf("SendAgain = %+v, %v", next, againErr)
+	}
+	h.pass(t, 0)
+	h.assert(t, "sent again", next, core.DownloadFollowing, "")
+	if given, err := desk.Get(t.Context(), first.ID); err != nil || given.Phase != core.DownloadGivenUp {
+		t.Errorf("the first one is %s, %v", given.Phase, err)
+	}
+	if _, err := desk.GiveUp(t.Context(), next.ID); !errors.Is(err, core.ErrDownloadPhase) {
+		t.Errorf("Give up of a job that runs: %v", err)
+	}
+	if list, err := desk.List(t.Context(), core.DownloadFilter{PageSize: 5}); err != nil || len(list) != 2 {
+		t.Errorf("the list has %d, %v", len(list), err)
 	}
 }

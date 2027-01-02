@@ -23,7 +23,7 @@ func (h *searchHarness) foundRelease(t *testing.T) core.ReleaseRef {
 	defer stop()
 	id := h.start(t)
 	time.Sleep(10 * time.Second)
-	release, err := h.searches.FindRelease(t.Context(), core.ReleaseID(id, 0))
+	release, err := h.searches.FindRelease(t.Context(), searcher, core.ReleaseID(id, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func (h *searchHarness) foundLink(t *testing.T, link, key string) core.FoundRele
 	defer stop()
 	id := h.start(t)
 	time.Sleep(10 * time.Second)
-	release, err := h.searches.FindRelease(t.Context(), core.ReleaseID(id, 0))
+	release, err := h.searches.FindRelease(t.Context(), searcher, core.ReleaseID(id, 0))
 	if err != nil {
 		t.Fatal(err)
 	}

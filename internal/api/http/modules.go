@@ -44,7 +44,7 @@ type modulesResponse struct {
 // moduleReaders are the permissions that open a page of a module with a switch. Their holders
 // must know whether the module is on, because its page is in the menu only then.
 func moduleReaders() []core.Permission {
-	return []core.Permission{core.PermissionAdminSettings, core.PermissionReleasesSearch}
+	return []core.Permission{core.PermissionAdminSettings, core.PermissionReleasesSearch, core.PermissionDownloadsManage}
 }
 
 // SwitchedRoutes returns the routes of a module with a switch. While the module is off,

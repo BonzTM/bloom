@@ -78,3 +78,18 @@ type ModuleSwitchStore interface {
 	// already is what it should be is not checked.
 	SwitchModule(ctx context.Context, change ModuleChange) (ModuleState, bool, error)
 }
+
+type afterStopKey struct{}
+
+// AllowAfterStop marks the calls with this context that the gate does not end when Bloom is
+// told to stop, such as one whose lost answer would leave a doubt. The caller must end them
+// itself within some seconds. A module that goes off ends them as all others.
+func AllowAfterStop(ctx context.Context) context.Context {
+	return context.WithValue(ctx, afterStopKey{}, true)
+}
+
+// AllowedAfterStop reports whether AllowAfterStop made this context.
+func AllowedAfterStop(ctx context.Context) bool {
+	allowed, ok := ctx.Value(afterStopKey{}).(bool)
+	return ok && allowed
+}

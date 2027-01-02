@@ -2,6 +2,7 @@ package outbound
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -115,6 +116,14 @@ func TestPostGoesToTheOriginOnly(t *testing.T) {
 				t.Errorf("%d calls at the origin and %d elsewhere", calls, len(files.received()))
 			}
 		})
+	}
+}
+
+// NZBGet takes the file of a release as base64, inside other parameters.
+func TestTheLargestFileFitsInABody(t *testing.T) {
+	t.Parallel()
+	if need := base64.StdEncoding.EncodedLen(MaxFileBytes) + 1<<20; need > maxBodyBytes {
+		t.Errorf("a file needs %d bytes, and a body can have %d", need, maxBodyBytes)
 	}
 }
 

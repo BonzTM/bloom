@@ -101,7 +101,11 @@ func (g *moduleGate) callContext(ctx context.Context, period *modulePeriod, own 
 		base, stopDeadline = context.WithDeadline(base, deadline)
 	}
 	callCtx, cancel := context.WithCancelCause(base)
-	forgetPeriod := period.whenOver(cancel)
+	forgetPeriod := period.whenOver(func(cause error) {
+		if !core.AllowedAfterStop(ctx) || errors.Is(cause, core.ErrModuleCallEnded) {
+			cancel(cause)
+		}
+	})
 	forgetCaller := context.AfterFunc(ctx, func() {
 		if cause := context.Cause(ctx); !own || !errors.Is(cause, core.ErrModuleOff) {
 			cancel(cause)

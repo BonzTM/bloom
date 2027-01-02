@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/outbound"
 )
 
 const (
@@ -32,6 +33,10 @@ const (
 	addLimit   = time.Minute
 	lookLimit  = 30 * time.Second
 	storeLimit = 5 * time.Second
+	// After a stop, both together stay below the 10 seconds after which Docker kills a
+	// container.
+	addAfterStop   = 5 * time.Second
+	storeAfterStop = 3 * time.Second
 	// reserve is what the turn has beyond its calls, so that it does not end during one.
 	reserve = 10 * time.Second
 )
@@ -162,7 +167,7 @@ func (s *Service) now() time.Time { return core.NormalizeTime(s.Clock.Now()) }
 
 // stored runs a write that must not get lost with the end of the module.
 func (s *Service) stored(ctx context.Context, what, id string, write func(context.Context) error) {
-	limited, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeLimit)
+	limited, cancel := outbound.Outlast(ctx, storeLimit, storeAfterStop)
 	defer cancel()
 	if err := write(limited); err != nil {
 		s.Logger.ErrorContext(ctx, "the result of a download could not be stored", "step", what, "download_id", id, "error", err)

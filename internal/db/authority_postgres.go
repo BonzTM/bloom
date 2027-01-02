@@ -207,6 +207,7 @@ func (a postgresAuthorityQueries) setRoleColumnGrants(ctx context.Context, roleI
 	return a.q.SetRoleColumnGrants(ctx, postgres.SetRoleColumnGrantsParams{
 		ID: roleID, ManageOwnAccount: grants.manageOwnAccount, AutoApproveRequests: grants.autoApproveRequests,
 		HandleProblemReports: grants.handleProblemReports, ManageOwnApiKeys: grants.manageOwnAPIKeys, MakeBackups: grants.makeBackups, SearchReleases: grants.searchReleases,
+		ManageDownloads: grants.manageDownloads,
 	})
 }
 

@@ -275,8 +275,8 @@ POST /auth/login
 	own: nobody | 200 | sees «own account», «own username» | lists .permissions 0, .roles 1 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
 	own: member | 200 | sees «own account», «own username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
 	own: approver | 200 | sees «own account», «own username» | lists .permissions 6, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
-	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 16, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
-	own: owner | 200 | sees «own account», «own username» | lists .permissions 17, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
+	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 17, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
+	own: owner | 200 | sees «own account», «own username» | lists .permissions 18, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
 	other: visitor | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>) | logs auth.login success authenticated
 	other: nobody, member, approver, almost owner, owner | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> token=<new code 1>), -sessions(«own account» «own current session») | logs auth.login success authenticated
 POST /auth/logout
@@ -291,8 +291,8 @@ GET /auth/me
 	nobody | 200 | sees «own account», «own username» | lists .permissions 0, .roles 1
 	member | 200 | sees «own account», «own username» | lists .permissions 5, .roles 2
 	approver | 200 | sees «own account», «own username» | lists .permissions 6, .roles 3
-	almost owner | 200 | sees «own account», «own username» | lists .permissions 16, .roles 3
-	owner | 200 | sees «own account», «own username» | lists .permissions 17, .roles 3
+	almost owner | 200 | sees «own account», «own username» | lists .permissions 17, .roles 3
+	owner | 200 | sees «own account», «own username» | lists .permissions 18, .roles 3
 POST /auth/media-servers/{id}/login
 	needs: nothing
 	with a key: 403 session_required
@@ -300,8 +300,8 @@ POST /auth/media-servers/{id}/login
 	own: nobody | 200 | sees «own account», «own username» | lists .permissions 0, .roles 1 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 	own: member | 200 | sees «own account», «own username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 	own: approver | 200 | sees «own account», «own username» | lists .permissions 6, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
-	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 16, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
-	own: owner | 200 | sees «own account», «own username» | lists .permissions 17, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+	own: almost owner | 200 | sees «own account», «own username» | lists .permissions 17, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
+	own: owner | 200 | sees «own account», «own username» | lists .permissions 18, .roles 3 | changes +sessions(account_id=«own account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«own media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«own account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 	other: visitor | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«other media user» token=<new code 1>), ~account_media_users(«other account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 	other: nobody, member, approver, almost owner, owner | 200 | sees «other account», «other username» | lists .permissions 5, .roles 2 | changes +sessions(account_id=«other account» data=<new bytes 1> expiry=<now+7d> media_server_id=«server» media_user_id=«other media user» token=<new code 1>), -sessions(«own account» «own current session»), ~account_media_users(«other account» «server») sign_in_confirmed_at=<now>, jellyfin POST /Sessions/Logout, jellyfin POST /Users/AuthenticateByName | logs auth.login success authenticated
 GET /auth/oidc/callback
@@ -319,7 +319,7 @@ POST /auth/oidc/start
 GET /auth/permissions
 	needs: nothing
 	fields: .permissions .permissions[].description .permissions[].id .permissions[].module
-	visitor, nobody, member, approver, almost owner, owner | 200 | lists .permissions 17
+	visitor, nobody, member, approver, almost owner, owner | 200 | lists .permissions 18
 GET /auth/providers
 	needs: nothing
 	fields: .providers .providers[].display_name .providers[].id .providers[].media_server_id
@@ -414,6 +414,45 @@ POST /downloaders/clients/{id}/test
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | lists .categories 2 | logs download_client.test success
+GET /downloaders/downloads
+	needs: downloads.manage
+	fields: .items .items[].category .items[].client .items[].client.id .items[].client.kind .items[].client.name .items[].client.removed .items[].created_at .items[].id .items[].phase .items[].release .items[].release.name .items[].release.protocol .items[].release.site_name .items[].updated_at .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	almost owner, owner | 200 | sees «download client», «download», «uncertain download» | lists .items 2
+GET /downloaders/downloads/{id}
+	needs: downloads.manage
+	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .phase .release .release.name .release.protocol .release.site_name .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	almost owner, owner | 200 | sees «download client», «download»
+POST /downloaders/downloads
+	needs: downloads.manage and releases.search
+	other needs: nobody, else 404 not_found
+	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .next_try_at .phase .release .release.name .release.protocol .release.site_name .release.size .sent_by .updated_at
+	own: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	own: almost owner, owner | 201 | sees «own username», «spare download client» | changes +downloads(account_id=«own account» category=bloom-tv claim_until=<now> client_id=«spare download client» client_kind=sabnzbd client_name=Spare client created_at=<now> id=<new downloads 1> look={} phase=waiting protocol=newznab release_name=Release sealed_ref=<bytes> site_id=«spare indexer site» site_name=Spare site size=1000 title={} updated_at=<now>) | logs download.send success
+	other: visitor | 401 unauthorized | logs auth.session failure missing_session
+	other: nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	other: almost owner, owner | 404 not_found | logs download.send failure not_found
+POST /downloaders/downloads/{id}/give-up
+	needs: downloads.manage
+	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .phase .release .release.name .release.protocol .release.site_name .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	almost owner, owner | 200 | sees «download client», «download» | changes ~downloads(«download») phase=given_up sealed_ref=NULL updated_at=<now> | logs download.give_up success
+POST /downloaders/downloads/{id}/send-again
+	needs: downloads.manage and releases.search
+	fields: .category .client .client.id .client.kind .client.name .client.removed .created_at .id .next_try_at .phase .release .release.name .release.protocol .release.site_name .replaces .sent_by .updated_at
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	almost owner, owner | 201 | sees «download client», «own username», «uncertain download» | changes +downloads(account_id=«own account» category=bloom-tv claim_until=<now> client_id=«download client» client_kind=sabnzbd client_name=Matrix client created_at=<now> id=<new downloads 1> look={} phase=waiting protocol=newznab release_name=Old release replaces=«uncertain download» sealed_ref=<bytes> site_id=gone site_name=Removed site title={} updated_at=<now>), ~downloads(«uncertain download») phase=given_up sealed_ref=NULL updated_at=<now> | logs download.send_again success
+GET /downloaders/targets
+	needs: downloads.manage
+	fields: .items .items[].id .items[].kind .items[].name .items[].protocol .next_cursor
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing downloads.manage
+	almost owner, owner | 200 | sees «download client», «spare download client» | lists .items 2
 GET /exports/activity
 	needs: stats.read.all
 	fields: .columns .rows .rows[].audio_codec .rows[].bitrate .rows[].client .rows[].delivery .rows[].device .rows[].ended_at .rows[].episode .rows[].height .rows[].import_source .rows[].library .rows[].person .rows[].person_id .rows[].season .rows[].series .rows[].server .rows[].source .rows[].started_at .rows[].title .rows[].transcode_reasons .rows[].type .rows[].video_codec .rows[].watch_id .rows[].watched_seconds .rows[].width
@@ -1121,7 +1160,7 @@ GET /metadata/watch-regions
 	nobody | 403 forbidden | logs auth.permission denied permission_missing requests.create
 	member, approver, almost owner, owner | 200 | lists .items 0
 GET /modules
-	needs: admin.settings or releases.search
+	needs: admin.settings or releases.search or downloads.manage
 	fields: .items .items[].changed_at .items[].enabled .items[].name .items[].status
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
@@ -1495,7 +1534,7 @@ GET /roles
 	fields: .items .items[].built_in .items[].created_at .items[].description .items[].id .items[].name .items[].permissions .next_cursor
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.roles
-	almost owner, owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «keys role», «member role», «owner role», «strong role» | lists .items 9, .items[].permissions 59
+	almost owner, owner | 200 | sees «almost owner role», «approver role», «custom role», «deputy role», «held role», «keys role», «member role», «owner role», «strong role» | lists .items 9, .items[].permissions 63
 POST /roles
 	needs: admin.roles
 	stronger needs: stats.read.all, else 403 permission_not_held

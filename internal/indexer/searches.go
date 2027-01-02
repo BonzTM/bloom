@@ -273,17 +273,14 @@ func (s *Searches) List(ctx context.Context, accountID, id string, after *core.R
 }
 
 // FindRelease is for other modules, as core.ReleaseSource describes it.
-func (s *Searches) FindRelease(ctx context.Context, id string) (core.FoundRelease, error) {
+func (s *Searches) FindRelease(ctx context.Context, accountID, id string) (core.FoundRelease, error) {
 	searchID, number, err := core.ParseReleaseID(id)
 	if err != nil {
 		return core.FoundRelease{}, core.ErrNotFound
 	}
-	search, err := s.store.GetReleaseSearch(ctx, searchID)
+	search, err := s.Get(ctx, accountID, searchID)
 	if err != nil {
 		return core.FoundRelease{}, err
-	}
-	if !s.sites.now().Before(search.CreatedAt.Add(core.ReleaseLifetime)) {
-		return core.FoundRelease{}, core.ErrReleaseExpired
 	}
 	release, err := s.store.GetRelease(ctx, searchID, number)
 	release.AccountID, release.Wanted = search.AccountID, search.Query.Title()

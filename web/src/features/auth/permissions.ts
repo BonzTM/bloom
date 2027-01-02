@@ -8,6 +8,7 @@ export const permissions = {
   adminRoles: "admin.roles",
   adminBackup: "admin.backup",
   releasesSearch: "releases.search",
+  downloadsManage: "downloads.manage",
   usersInvite: "users.invite",
   usersManage: "users.manage",
   statsReadAll: "stats.read.all",
@@ -26,6 +27,7 @@ export const permissions = {
 export const MODULE_READERS: readonly KnownPermission[] = [
   permissions.adminSettings,
   permissions.releasesSearch,
+  permissions.downloadsManage,
 ];
 
 export const ADMIN_PERMISSIONS: readonly KnownPermission[] = [

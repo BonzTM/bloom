@@ -19,7 +19,11 @@ import (
 	"time"
 )
 
-const maxBody = 1 << 20
+// maxBody is what a stand-in takes, and keptBody what it keeps of each call.
+const (
+	maxBody  = 128 << 20
+	keptBody = 1 << 20
+)
 
 // Call is one request that Bloom sent. It has no headers, because they carry keys.
 type Call struct {
@@ -144,7 +148,7 @@ func (s *Server) record(next http.Handler) http.Handler {
 		s.mu.Lock()
 		index := len(s.calls)
 		s.calls = append(s.calls, Call{
-			At: time.Now(), Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Body: string(body),
+			At: time.Now(), Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Body: string(body[:min(len(body), keptBody)]),
 		})
 		hanging := s.hanging
 		s.mu.Unlock()

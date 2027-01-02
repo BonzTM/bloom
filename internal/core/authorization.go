@@ -49,6 +49,9 @@ const (
 	PermissionAdminBackup Permission = "admin.backup"
 	// PermissionReleasesSearch allows searching the indexer sites and using the results.
 	PermissionReleasesSearch Permission = "releases.search"
+	// PermissionDownloadsManage allows seeing and ending every download. Sending one also needs
+	// PermissionReleasesSearch.
+	PermissionDownloadsManage Permission = "downloads.manage"
 	// PermissionNotificationsManageOwn allows managing the account's notification routing.
 	PermissionNotificationsManageOwn Permission = "notifications.manage.own"
 	// PermissionAccountManageOwn allows managing the account's own password,
@@ -98,6 +101,7 @@ var permissionCatalog = [...]PermissionDefinition{
 	{ID: PermissionAdminRoles, Module: "admin", Description: "Create roles and decide who holds them."},
 	{ID: PermissionAdminBackup, Module: "admin", Description: "Download a backup of everything. It has names, email addresses, watch history, and password hashes."},
 	{ID: PermissionReleasesSearch, Module: "releases", Description: "Search the indexers for releases. Each search counts for the limits of the sites."},
+	{ID: PermissionDownloadsManage, Module: "downloads", Description: "See every download that Bloom sent, and give one up. With releases.search, send releases to the download clients."},
 	{ID: PermissionNotificationsManageOwn, Module: "notifications", Description: "Choose their own notifications and follow titles."},
 	{ID: PermissionAccountManageOwn, Module: "account", Description: "Manage their own account: password, sessions, and linked media users."},
 	{ID: PermissionAPIKeysManageOwn, Module: "account", Description: "Create and revoke API keys that act as their own account."},

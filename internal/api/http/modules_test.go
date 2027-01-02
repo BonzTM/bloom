@@ -373,11 +373,16 @@ func TestModulesForTheMenuOfSomebodyElse(t *testing.T) {
 	row := h.modules.rows["indexers"] // An older version turned it off, and did not know needy.
 	row.State = core.ModuleState{Change: row.State.Change + 1}
 	h.modules.rows["indexers"] = row
+	h.authorization.permissions[account] = []core.Permission{core.PermissionDownloadsManage}
+	sender := h.request(t, http.MethodGet, modulesPath, "", cookie)
 	h.authorization.permissions[account] = []core.Permission{core.PermissionReleasesSearch}
 	list := h.request(t, http.MethodGet, modulesPath, "", cookie)
 	const want = `{"items":[{"name":"indexers","enabled":false},{"name":"trial","enabled":false},{"name":"needy","enabled":false}]}`
 	if list.Code != http.StatusOK || strings.TrimSpace(list.Body.String()) != want {
 		t.Errorf("list = %d %s, want %s", list.Code, list.Body, want)
+	}
+	if sender.Code != http.StatusOK || sender.Body.String() != list.Body.String() {
+		t.Errorf("with downloads.manage, the list = %d %s", sender.Code, sender.Body)
 	}
 	assertJSONMatchesSchema(t, loadOpenAPI(t), list.Body.Bytes(), "#/components/schemas/ModulesResponse")
 	if got := h.putJSON(t, indexersPath, `{"enabled":true}`, cookie); got.Code != http.StatusForbidden || h.modules.rows["indexers"].State.On {

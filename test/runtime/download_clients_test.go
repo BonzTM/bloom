@@ -385,6 +385,9 @@ func checkClientsAfterReturn(ctx context.Context, t *testing.T, s *site, state *
 	before := find(state.before["download_clients"], "name", "New client")
 	after := find(s.snapshot(ctx, t)["download_clients"], "name", "New client")
 	for column, value := range before {
+		if column == "next_look_at" || column == "look_number" { // Bloom asks the client again.
+			continue
+		}
 		if after[column] != value {
 			t.Errorf("%s of the client was %s, and is now %s", column, value, after[column])
 		}
@@ -398,7 +401,7 @@ func checkClientsAfterReturn(ctx context.Context, t *testing.T, s *site, state *
 	s.do(ctx, t, http.StatusOK, "client-after-return", http.MethodPost, clientsPath+"/"+text(before["id"])+"/test", nil, nil)
 }
 
-// olderHasClients reads the name of the path, because these routes do not write it out.
+// olderHasClients reads the name of the path, because these routes did not write it out at first.
 func olderHasClients(t *testing.T) bool {
 	t.Helper()
 	source, err := os.ReadFile(*routes)

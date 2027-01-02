@@ -277,7 +277,7 @@ func (s *matrixSite) askOnce(ctx context.Context, t *testing.T, names access.Nam
 		t.Fatal(err)
 	}
 	result.People = s.peopleChanges()
-	result.Found, result.Calls = slices.DeleteFunc(changes, unrelated), s.outsideCalls(s.heard)
+	result.Found, result.Calls = slices.DeleteFunc(withoutPassing(changes), unrelated), s.outsideCalls(s.heard)
 	outcome, err := access.Observe(names, s.known, s.start, result)
 	if err != nil {
 		t.Fatal(err)
@@ -318,11 +318,28 @@ func (s *matrixSite) canSignIn() map[string]map[string]bool {
 // loaderColumns are what the loader of the definitions writes, soon after a new source.
 var loaderColumns = []string{"failures", "failure", "retry_at", "lease_token", "lease_expires_at"}
 
+// passingColumns differ in each run: they come from random values, and holdSends writes the
+// last one.
+var passingColumns = []string{"mark", "fingerprint", "next_try_at"}
+
+// withoutPassing leaves these columns out of each new download.
+func withoutPassing(changes []records.Difference) []records.Difference {
+	for index, change := range changes {
+		if change.Table == "downloads" && change.What == records.NewRow {
+			changes[index].After = maps.Clone(change.After)
+			for _, column := range passingColumns {
+				delete(changes[index].After, column)
+			}
+		}
+	}
+	return changes
+}
+
 // unrelated changes say nothing about the call: each request of a signed-in person
 // moves the end of the session, and workers note how each connection and channel answers.
 // Only the worker of the calendar writes its tables, once a minute.
 func unrelated(d records.Difference) bool {
-	return d.Table == "connection_health" || d.Table == "alert_watch" || d.Table == "definition_source" && slices.Contains(loaderColumns, d.Column) || d.Table == "indexer_sites" && (d.Column == "called_at" || d.Column == "free_at") || strings.HasPrefix(d.Table, "calendar_") || d.Table == "notification_channels" && d.Column == "updated_at" ||
+	return d.Table == "connection_health" || d.Table == "download_clients" && (d.Column == "next_look_at" || d.Column == "look_number") || d.Table == "alert_watch" || d.Table == "definition_source" && slices.Contains(loaderColumns, d.Column) || d.Table == "indexer_sites" && (d.Column == "called_at" || d.Column == "free_at") || strings.HasPrefix(d.Table, "calendar_") || d.Table == "notification_channels" && d.Column == "updated_at" ||
 		d.Table == "sessions" && d.What == records.Changed && (d.Column == "data" || d.Column == "expiry")
 }
 

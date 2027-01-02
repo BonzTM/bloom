@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 
 	httpapi "github.com/BonzTM/bloom/internal/api/http"
 	"github.com/BonzTM/bloom/internal/config"
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
+	"github.com/BonzTM/bloom/internal/downloader/queue"
 	"github.com/BonzTM/bloom/internal/downloader/registry"
 	"github.com/BonzTM/bloom/internal/moduleswitch"
 	"github.com/BonzTM/bloom/internal/secrets"
@@ -18,23 +20,32 @@ import (
 type downloadersParts struct {
 	gate    *moduleGate
 	clients *registry.Service
+	desk    *queue.Desk
+	worker  *queue.Service
 }
 
 // downloadersNeeds are the modules that must be on for this one: a release comes from a search.
 var downloadersNeeds = []string{moduleIndexers}
 
 // downloadersModule gives releases to the download clients of the operator and follows them
-// (spec 0005). So far it keeps the clients, and the platform watches them.
+// (spec 0005).
 func downloadersModule(parts downloadersParts) module {
 	return module{
 		name: moduleDownloaders, gate: parts.gate, needsModules: downloadersNeeds, routes: httpapi.DownloadersRoutes(),
+		permissions: []core.Permission{core.PermissionDownloadsManage},
+		workers:     []worker{{name: "downloads", run: parts.worker.Run}},
 		connections: []core.ConnectionChecker{parts.clients},
 	}
 }
 
-func (p downloadersParts) addHandlers(deps *httpapi.Deps) { deps.DownloadClients = p.clients }
+func (p downloadersParts) addHandlers(deps *httpapi.Deps) {
+	deps.DownloadClients, deps.Downloads = p.clients, p.desk
+}
 
-func wireDownloaders(pool *sql.DB, cfg config.Config, switches core.ModuleSwitchStore, clock core.Clock) (downloadersParts, error) {
+// wireDownloaders gets the releases from the other module, which must be on for this one.
+func wireDownloaders(
+	pool *sql.DB, cfg config.Config, switches core.ModuleSwitchStore, releases core.ReleaseSource, clock core.Clock, logger *slog.Logger,
+) (downloadersParts, error) {
 	store, err := db.NewDownloadClientStore(pool, cfg.Database.Driver)
 	if err != nil {
 		return downloadersParts{}, fmt.Errorf("build download client store: %w", err)
@@ -54,7 +65,29 @@ func wireDownloaders(pool *sql.DB, cfg config.Config, switches core.ModuleSwitch
 	if err != nil {
 		return downloadersParts{}, fmt.Errorf("build download client service: %w", err)
 	}
-	return downloadersParts{gate: gate, clients: clients}, nil
+	parts := downloadersParts{gate: gate, clients: clients}
+	return parts.withQueue(pool, cfg, store, releases, clock, logger)
+}
+
+func (p downloadersParts) withQueue(
+	pool *sql.DB, cfg config.Config, records core.DownloadClientRecordReader, releases core.ReleaseSource, clock core.Clock, logger *slog.Logger,
+) (downloadersParts, error) {
+	store, err := db.NewDownloadStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return downloadersParts{}, fmt.Errorf("build download store: %w", err)
+	}
+	if p.desk, err = queue.NewDesk(store, releases, records, clock); err != nil {
+		return downloadersParts{}, err
+	}
+	p.worker, err = queue.NewService(queue.Dependencies{Store: store, Clients: queueClients{p.clients}, Files: releases, Clock: clock, Logger: logger})
+	return p, err
+}
+
+// queueClients gives the worker the clients with their sessions.
+type queueClients struct{ clients *registry.Service }
+
+func (c queueClients) Use(ctx context.Context, id string) (queue.Client, core.RegisteredDownloadClient, error) {
+	return c.clients.Use(ctx, id)
 }
 
 func downloadersState(switches core.ModuleSwitchStore) core.ModuleStateReader {
