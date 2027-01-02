@@ -93,6 +93,7 @@ export function useSaveDownloadClient(
         ? api.create(input)
         : api.update(client, input);
     },
+    networkMode: "always", // As useChange explains.
     gcTime: 0,
     // Also for a form that was closed: the server can have saved the client. The list also
     // tells when the module is off.
@@ -115,6 +116,7 @@ export function useReadCategories(
   const { enter, take } = useEntered();
   const mutation = useMutation({
     mutationFn: () => api.check(client?.id, take()),
+    networkMode: "always", // As useChange explains.
     gcTime: 0,
     // The stored login can be refused, or work again.
     onSettled: refresh,

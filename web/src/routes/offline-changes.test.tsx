@@ -10,6 +10,11 @@ import { AccountsApiContext } from "../features/accounts/accounts-context.js";
 import { useAccountChange } from "../features/accounts/hooks/accounts-queries.js";
 import { AuthApiContext } from "../features/auth/auth-context.js";
 import { useLogin } from "../features/auth/hooks/auth-queries.js";
+import { DownloadClientsApiContext } from "../features/download-clients/download-clients-context.js";
+import {
+  useReadCategories,
+  useSaveDownloadClient,
+} from "../features/download-clients/hooks/download-clients-queries.js";
 import { useSaveIndexerSite } from "../features/indexers/hooks/indexers-queries.js";
 import { IndexersApiContext } from "../features/indexers/indexers-context.js";
 import { useAcceptInvite } from "../features/invites/hooks/invites-queries.js";
@@ -172,6 +177,26 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
       const { save } = useSaveIndexerSite("a", undefined, () => undefined);
       return () => {
         save(entered);
+      };
+    },
+  ],
+  [
+    "download client",
+    DownloadClientsApiContext,
+    () => {
+      const { save } = useSaveDownloadClient("a", undefined, () => undefined);
+      return () => {
+        save(entered);
+      };
+    },
+  ],
+  [
+    "question for categories",
+    DownloadClientsApiContext,
+    () => {
+      const { read } = useReadCategories("a", undefined);
+      return () => {
+        read(entered);
       };
     },
   ],
