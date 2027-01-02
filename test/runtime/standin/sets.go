@@ -69,9 +69,9 @@ func PackSet(definition []byte, date time.Time) ([]byte, error) {
 }
 
 // PackTrackers returns an archive with the definitions of the sites of Indexer that have no
-// API: the two trackers, and PageSites.
+// API: the two trackers, the one with a cookie, and PageSites.
 func PackTrackers() ([]byte, error) {
-	files := map[string][]byte{TrackerID: []byte(trackerDefinition), PublicTrackerID: []byte(publicTrackerDefinition)}
+	files := map[string][]byte{TrackerID: []byte(trackerDefinition), PublicTrackerID: []byte(publicTrackerDefinition), CookieSiteID: []byte(cookieSiteDefinition)}
 	for id, site := range PageSites {
 		files[id] = []byte(site.definition(id))
 	}

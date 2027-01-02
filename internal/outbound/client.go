@@ -29,7 +29,8 @@ const (
 	defaultTimeout = 30 * time.Second
 	maxHeaderBytes = 64 << 10
 	maxRedirects   = 5
-	maxSecretBytes = 4 << 10
+	// MaxSecretBytes limits a credential. The cookie of a browser is the longest one.
+	MaxSecretBytes = 8 << 10
 	// maxBodyBytes has room for the largest file of a release as base64, and its parameters.
 	maxBodyBytes = MaxFileBytes/3*4 + 4<<20
 )
@@ -188,7 +189,7 @@ func originOf(address string) (*url.URL, error) {
 func secretPatterns(secrets []core.SecretText) ([]*regexp.Regexp, error) {
 	var patterns []*regexp.Regexp
 	for _, secret := range secrets {
-		if len(secret.Reveal()) > maxSecretBytes {
+		if len(secret.Reveal()) > MaxSecretBytes {
 			return nil, fmt.Errorf("outbound credential: %w", core.ErrInvalidArgument)
 		}
 		if secret != (core.SecretText{}) {
@@ -350,7 +351,9 @@ func (c *Client) transmit(ctx context.Context, target *url.URL, one call) (Respo
 	if one.header != nil && sameOrigin(target, c.origin) {
 		request.Header = one.header.Clone()
 	}
-	request.Header.Set("User-Agent", "Bloom")
+	if request.Header.Get("User-Agent") == "" {
+		request.Header.Set("User-Agent", "Bloom")
+	}
 	if one.uncompressed {
 		request.Header.Set("Accept-Encoding", "identity")
 	}

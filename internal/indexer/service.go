@@ -220,7 +220,7 @@ func (s *Service) Test(ctx context.Context, id string) (core.IndexerSite, error)
 	if err != nil {
 		return core.IndexerSite{}, s.noteFailure(ctx, stored.IndexerSite, err)
 	}
-	if err = s.noteAnswer(ctx, stored.IndexerSite, stored.Capabilities); err != nil {
+	if err = s.noteChecked(ctx, stored.IndexerSite, client, stored.Capabilities); err != nil {
 		return core.IndexerSite{}, err
 	}
 	// Somebody can have changed the name in the meantime.

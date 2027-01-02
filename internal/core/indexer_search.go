@@ -43,6 +43,9 @@ type IndexerUseKind string
 const (
 	IndexerUseSearch IndexerUseKind = "search"
 	IndexerUseFetch  IndexerUseKind = "fetch"
+	// IndexerUseLook is a look whether the site still knows its account. It has no daily
+	// limit, and is stored so that all processes know when the last one was.
+	IndexerUseLook IndexerUseKind = "look"
 )
 
 // IndexerUse is one call that counts for a daily limit.
@@ -60,6 +63,9 @@ type IndexerSiteUses interface {
 	// when it does now.
 	IndexerLimitUntil(ctx context.Context, siteID string, kind IndexerUseKind, limit int, now time.Time) (time.Time, error)
 	AddIndexerUse(ctx context.Context, use IndexerUse) error
+	// IndexerUsedSince reports whether the site had such a call after a time, which is not
+	// longer ago than IndexerLimitPeriod.
+	IndexerUsedSince(ctx context.Context, siteID string, kind IndexerUseKind, since time.Time) (bool, error)
 	// RemoveIndexerUse takes back a call that was not made.
 	RemoveIndexerUse(ctx context.Context, id string) error
 }

@@ -119,6 +119,7 @@ it("shows one way to add the first site at a time", async () => {
 it.each([
   ["malformed", "web page"],
   ["wrong_protocol", "the other kind"],
+  ["needs_cookie", "enter the new cookie"],
   ["unavailable", "does not answer"],
   ["a_reason_of_a_newer_server", "check of the site failed"],
 ])("explains the reason %s", async (reason, sentence) => {

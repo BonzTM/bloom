@@ -2,6 +2,8 @@ package definition
 
 import (
 	"fmt"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -193,6 +195,69 @@ search:
 	}
 	if got, err := NewReader(quiet).RefusesLogin(t.Context(), answerDefinition(t, "feed"), answerRun(), []byte("x")); err != nil || got {
 		t.Errorf("without a login: %v, %v", got, err)
+	}
+}
+
+// cookieSite is a site that knows an account by the cookie of its browser.
+func cookieSite(t *testing.T, cookie string) Site {
+	t.Helper()
+	source := strings.Replace(fixture(t, "browse"), "settings:\n", "settings:\n  - {name: cookie, type: text, label: Cookie}\n", 1)
+	source = strings.Replace(source, "search:\n  paths", "login: {method: cookie, inputs: {cookie: \"{{ .Config.cookie }}\"}, test: {path: index.php, selector: a.logout}}\nsearch:\n  paths", 1)
+	d, err := Read([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Site{Definition: d, Address: "https://browse.test/", Settings: map[string]string{"cookie": cookie}}
+}
+
+// SD-3: the cookie goes along with each request, as the operator copied it from a browser.
+func TestSD3CookieOfABrowser(t *testing.T) {
+	t.Parallel()
+	for entered, want := range map[string]string{
+		"uid=7; pass=0123456789abcdef": "uid=7; pass=0123456789abcdef", " Cookie: uid=7 ": "uid=7", "cookie:uid=7": "uid=7", "a=b:c": "a=b:c", "": "",
+	} {
+		site := cookieSite(t, entered)
+		requests, _, err := site.Requests(t.Context(), core.IndexerQuery{Mode: core.IndexerSearchText}, testNow)
+		look, _, ok, lookErr := site.LoginRequest(t.Context(), testNow)
+		header, _, headerErr := site.Header(t.Context(), testNow)
+		if err != nil || lookErr != nil || headerErr != nil || !ok || look.URL != "https://browse.test/index.php" || look.Method != http.MethodGet || site.Definition.Missing() != "" {
+			t.Fatalf("%q: %v, %v, %v, look %s", entered, err, lookErr, headerErr, look.URL)
+		}
+		for name, got := range map[string]string{"search": requests[0].Header.Get("Cookie"), "look": look.Header.Get("Cookie"), "file": header.Get("Cookie")} {
+			if got != want {
+				t.Errorf("%q: the %s gets %q, want %q", entered, name, got, want)
+			}
+		}
+	}
+}
+
+// SD-5: a page can repeat one value of the cookie without the others, also decoded.
+func TestValuesOfACookieAreSecrets(t *testing.T) {
+	t.Parallel()
+	got := make([]string, 0, 4)
+	for _, secret := range cookieSite(t, `uid=12345; lang=en; pass="0123456789abcdef"; token=ab%2Fcd%3D12345; flag`).Secrets() {
+		got = append(got, secret.Reveal())
+	}
+	want := []string{`uid=12345; lang=en; pass="0123456789abcdef"; token=ab%2Fcd%3D12345; flag`, "0123456789abcdef", "ab%2Fcd%3D12345", "ab/cd=12345"}
+	if !slices.Equal(got, want) {
+		t.Errorf("secrets %q, want %q", got, want)
+	}
+}
+
+func TestKnowsLogin(t *testing.T) {
+	t.Parallel()
+	site := cookieSite(t, "uid=7")
+	for page, want := range map[string]bool{
+		`<a class=logout href=/out>Sign out</a>`: true, `<form><input name=password></form>`: false, "": false,
+		strings.Repeat("<p>a long text</p>", 20_000) + `<a class=logout>Sign out</a>`: true, // It stands at the end of a long page.
+	} {
+		if got, err := patientReader().KnowsLogin(t.Context(), site.Definition, answerRun(), []byte(page)); err != nil || got != want {
+			t.Errorf("%.50s: %t, %v, want %t", page, got, err, want)
+		}
+	}
+	site.Definition.Login.Test.Selector = nil
+	if got, err := patientReader().KnowsLogin(t.Context(), site.Definition, answerRun(), nil); err != nil || !got {
+		t.Errorf("a page without a mark for it: %t, %v", got, err)
 	}
 }
 

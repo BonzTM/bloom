@@ -105,7 +105,7 @@ func (s *Service) askLightly(ctx context.Context, id string, since time.Time) er
 	if err != nil {
 		return s.noteFailure(ctx, stored.IndexerSite, err)
 	}
-	return s.noteAnswer(ctx, stored.IndexerSite, offered)
+	return s.noteChecked(ctx, stored.IndexerSite, client, offered)
 }
 
 // lightAnswer asks only what the site offers, which costs the least at the other end. A

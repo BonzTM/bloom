@@ -363,7 +363,8 @@ contracts) gets an entry here.
   security log). Migration 00066 adds two columns.
 - `GET /api/v1/indexers/definitions/sites` lists the sites without an API that Bloom knows, and why it
   cannot use some of them yet. `POST /api/v1/indexers/sites` adds one that answers in JSON or XML, or
-  with web pages that everybody can read, with the key or password that its definition asks for. Migration 00064 adds a table. An older version
+  with web pages, with the key, the password, or the cookie of a browser that its definition asks for.
+  `indexer_check_failed` has the new reason `needs_cookie`. Migration 00064 adds a table. An older version
   shows these sites as off and does not call them.
 - **Settings → Indexers** adds and changes such a site too. **Add site** has a list that you can
   search by name, kind, and language.

@@ -19,6 +19,7 @@ var alertReasons = map[string]string{
 	string(core.IndexerLimited):            "It says that it got too many calls.",
 	string(core.IndexerRejected):           "It refuses the search.",
 	string(core.IndexerMissingCredentials): "Bloom has no key for it any more.",
+	string(core.IndexerNeedsCookie):        "It needs a new cookie of your browser.",
 	string(core.IndexerUnreadable):         "This version of Bloom cannot use its definition.",
 }
 

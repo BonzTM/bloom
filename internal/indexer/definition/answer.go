@@ -143,6 +143,20 @@ func (r *Reader) RefusesLogin(ctx context.Context, d *Definition, run Run, data 
 	if d.Login == nil || len(d.Login.Errors) == 0 {
 		return false, nil
 	}
+	return r.pageHas(ctx, d, run, data[:min(len(data), maxLoginPage)], d.Login.Errors)
+}
+
+// KnowsLogin reports whether a page is what the site shows to a signed-in person. Without an
+// element for that in the definition, every page is.
+func (r *Reader) KnowsLogin(ctx context.Context, d *Definition, run Run, data []byte) (known bool, err error) {
+	if d.Login == nil || d.Login.Test == nil || d.Login.Test.Selector == nil {
+		return true, nil
+	}
+	return r.pageHas(ctx, d, run, data, []ErrorRule{{Selector: *d.Login.Test.Selector}})
+}
+
+// pageHas looks for the elements of these rules.
+func (r *Reader) pageHas(ctx context.Context, d *Definition, run Run, data []byte, rules []ErrorRule) (found bool, err error) {
 	if err = r.turns.take(ctx, false); err != nil {
 		return false, err
 	}
@@ -152,14 +166,14 @@ func (r *Reader) RefusesLogin(ctx context.Context, d *Definition, run Run, data 
 	run.Budget, run.Encoding = NewBudget(maxOutputBytes), d.Charset
 	reader := answerReader{definition: d, run: run}
 	err = r.readSafely(d, func() error {
-		page, readErr := parsePage(ctx, reader.inUTF8(data[:min(len(data), maxLoginPage)]))
+		page, readErr := parsePage(ctx, reader.inUTF8(data))
 		if readErr != nil {
 			return readErr
 		}
-		refused, readErr = reader.matchesRule(ctx, page, d.Login.Errors)
+		found, readErr = reader.matchesRule(ctx, page, rules)
 		return readErr
 	})
-	return refused, err
+	return found, err
 }
 
 // answerReader reads one answer.

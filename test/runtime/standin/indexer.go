@@ -30,6 +30,8 @@ type Indexer struct {
 	trouble atomic.Bool
 	fetched atomic.Pointer[func()]
 	size    atomic.Int64
+	// session is the number of the session that /cookies knows.
+	session atomic.Int64
 }
 
 // Trouble makes /busy ask for a wait of 10 minutes, /picky refuse its key, /broken fail, and
@@ -98,6 +100,7 @@ func NewIndexer(ctx context.Context, host string) (*Indexer, error) {
 	mux.HandleFunc("GET /many-torrents/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, many(r, "application/x-bittorrent")) })
 	mux.HandleFunc("GET /file/{kind}/{number}", sites.file)
 	addPageSites(mux)
+	addCookieSite(mux, sites)
 	server, err := serve(ctx, host, mux)
 	if err != nil {
 		return nil, err

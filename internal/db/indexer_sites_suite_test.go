@@ -383,6 +383,21 @@ func testIndexerSiteUses(t *testing.T, store db.IndexerSiteStore) {
 	if got := until(1, siteStart.Add(time.Hour)); got != 0 {
 		t.Errorf("another site and another kind counted: %s", got)
 	}
+	used := func(siteID string, since time.Time) bool {
+		t.Helper()
+		found, err := store.IndexerUsedSince(t.Context(), siteID, core.IndexerUseLook, since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	if used(site.ID, siteStart.Add(-time.Hour)) {
+		t.Error("the calls of other kinds count as a look")
+	}
+	use(site.ID, core.IndexerUseLook, siteStart)
+	if !used(site.ID, siteStart.Add(-time.Microsecond)) || used(site.ID, siteStart) || used(other.ID, siteStart.Add(-time.Hour)) || until(1, siteStart.Add(time.Hour)) != 0 {
+		t.Error("a look counts for its own site, until its time, and for no daily limit")
+	}
 	use(site.ID, core.IndexerUseSearch, siteStart)
 	use(site.ID, core.IndexerUseSearch, siteStart.Add(time.Hour))
 	now := siteStart.Add(2 * time.Hour)

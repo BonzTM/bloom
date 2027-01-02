@@ -708,6 +708,122 @@ func TestRefusedLoginBesideTheTextForNothing(t *testing.T) {
 	}
 }
 
+// cookieSource is a site with web pages that knows an account by the cookie of its browser.
+var cookieSource = strings.Replace(strings.Replace(pageSource, "type: public\n", "type: private\nsettings:\n  - {name: cookie, type: text, label: Cookie}\n  - {name: useragent, type: text, label: User-Agent}\n", 1),
+	"search:\n  paths", "login: {method: cookie, inputs: {cookie: \"{{ .Config.cookie }}\"}, test: {path: index.php, selector: a.logout}}\nsearch:\n  headers: {User-Agent: [\"{{ .Config.useragent }}\"]}\n  paths", 1)
+
+const siteCookie = "uid=7; pass=0123456789abcdef"
+
+func cookieClient(t *testing.T, w *world) *Client {
+	t.Helper()
+	return newClient(t, w, cookieSource, func(config *Config) {
+		config.Site.Settings = map[string]string{"cookie": siteCookie, "useragent": "A browser"}
+		config.Hosts = []string{"files.test"}
+	})
+}
+
+// SD-3 and SD-5: the site gets the cookie with the look, the search, and the file. Another
+// host never gets it, and a link with one of its values in it is not even kept as it is.
+func TestSD3SearchWithACookie(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		own := r.Host == "site.test"
+		if got := r.Header.Get("Cookie"); own && got != siteCookie || !own && got != "" {
+			t.Errorf("%s got the cookie %q", r.Host, got)
+		}
+		if got := r.Header.Get("User-Agent"); own != (got == "A browser") {
+			t.Errorf("%s got the name %q", r.Host, got)
+		}
+		switch r.URL.Path {
+		case "/index.php":
+			write(writer, `<a class=logout>Sign out</a>`)
+		case "/forum/list.php":
+			write(writer, `<table><tr><td><a class=page href="1">One</a><td><a class=get href="get.php?id=1">get</a>`+
+				`<tr><td><a class=page href="2">Two</a><td><a class=get href="http://files.test/2">get</a>`+
+				`<tr><td><a class=page href="3">Three</a><td><a class=get href="http://files.test/%30123456789abcdef/3">get</a>`+
+				`<tr><td><a class=page href="4">0123456789abcdef</a><td><a class=get href="get.php?id=4">get</a></table>`)
+		default:
+			write(writer, torrent)
+		}
+	})
+	client := cookieClient(t, w)
+	if _, err := client.Capabilities(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	results, err := client.Search(t.Context(), text("a"))
+	if err != nil || len(results.Releases) != 3 || results.Skipped[core.IndexerSkipSecret] != 1 {
+		t.Fatalf("%+v, %v", results, err)
+	}
+	for index, want := range []core.IndexerErrorKind{"", "", core.IndexerBlocked} {
+		if _, err := client.Fetch(t.Context(), results.Releases[index].Link); kindOf(err) != want || want == "" && err != nil {
+			t.Errorf("file %d: %v, want %q", index, err, want)
+		}
+	}
+	if !client.HoldsSecret("x?p=0123456789abcdef") || client.HoldsSecret("x?uid=7") {
+		t.Error("a value of the cookie is a secret when it is long")
+	}
+}
+
+// A browser can have a long cookie, of up to the 8 KB that the form takes.
+func TestLongCookieGoesToTheSite(t *testing.T) {
+	t.Parallel()
+	long := "session=" + strings.Repeat("a", 8<<10-len("session="))
+	got := ""
+	client := newClient(t, newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("Cookie")
+		write(writer, `<a class=logout>Sign out</a>`)
+	}), cookieSource, func(config *Config) { config.Site.Settings = map[string]string{"cookie": long} })
+	if err := client.LookAtLogin(t.Context()); err != nil || got != long {
+		t.Errorf("the site got %d bytes, %v", len(got), err)
+	}
+}
+
+// SD-4: what a site does with an old cookie. Each time, the operator has to enter a new one.
+func TestSD4SiteWithAnOldCookie(t *testing.T) {
+	t.Parallel()
+	signIn := `<form action=login.php><input name=password></form>`
+	for name, answer := range map[string]http.HandlerFunc{
+		"it shows its login page": status(http.StatusOK, signIn),
+		"it refuses":              status(http.StatusForbidden, "no"),
+		"it leads to its login page": func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/login.php" {
+				write(w, signIn)
+				return
+			}
+			http.Redirect(w, r, "/login.php", http.StatusFound)
+		},
+	} {
+		client := cookieClient(t, newWorld(t, answer))
+		if err := client.LookAtLogin(t.Context()); !client.LooksAtLogin() || kindOf(err) != core.IndexerNeedsCookie {
+			t.Errorf("%s: the look: %v", name, err)
+		}
+		if _, err := client.Capabilities(t.Context()); kindOf(err) != core.IndexerNeedsCookie {
+			t.Errorf("%s: the check: %v", name, err)
+		}
+	}
+	if _, err := cookieClient(t, newWorld(t, status(http.StatusForbidden, "no"))).Search(t.Context(), text("a")); kindOf(err) != core.IndexerNeedsCookie {
+		t.Errorf("a refused search: %v", err)
+	}
+	// An answer that is no good page says nothing about the cookie.
+	for name, test := range map[string]struct {
+		answer http.HandlerFunc
+		want   core.IndexerErrorKind
+	}{
+		"the site is away":     {status(http.StatusServiceUnavailable, signIn), core.IndexerUnavailable},
+		"too many calls":       {status(http.StatusTooManyRequests, signIn), core.IndexerLimited},
+		"no such page":         {status(http.StatusNotFound, signIn), core.IndexerMalformed},
+		"a page without end":   {status(http.StatusOK, strings.Repeat("<p>", 200_000)), core.IndexerMalformed},
+		"a page that is large": {status(http.StatusOK, strings.Repeat("x", 11<<20)), core.IndexerTooLarge},
+	} {
+		if err := cookieClient(t, newWorld(t, test.answer)).LookAtLogin(t.Context()); kindOf(err) != test.want {
+			t.Errorf("%s: %v, want %s", name, err, test.want)
+		}
+	}
+	if newClient(t, newWorld(t, status(http.StatusOK, "")), pageSource, nil).LooksAtLogin() {
+		t.Error("a site without a login has a look at it")
+	}
+}
+
 // A page that says that the search failed is no empty list.
 func TestPageThatReportsAFailure(t *testing.T) {
 	t.Parallel()
@@ -721,7 +837,6 @@ func TestPageThatReportsAFailure(t *testing.T) {
 func TestSitesThatAreNotSupportedYet(t *testing.T) {
 	t.Parallel()
 	for want, text := range map[string]string{
-		"cannot use the cookie":                strings.Replace(source, "  method: get\n", "  method: cookie\n  inputs: {cookie: x}\n", 1),
 		"cannot fill in a login form":          strings.Replace(source, "  method: get\n", "  method: form\n", 1),
 		"cannot open a page before a download": source + "download:\n  selectors:\n    - selector: a\n      attribute: href\n",
 	} {

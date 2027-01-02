@@ -71,6 +71,9 @@ type world struct {
 	failures map[string]error
 	delays   map[string]time.Duration
 	file     core.IndexerFile
+	// byCookie is for sites with a definition. lookTakes is how long one look at the login is.
+	byCookie  bool
+	lookTakes time.Duration
 }
 
 func (w *world) newSite(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (indexer.SiteClient, error) {
