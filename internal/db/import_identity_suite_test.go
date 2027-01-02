@@ -313,9 +313,9 @@ func testLongItemMark(t *testing.T, origin, target bloomSite) {
 // reads all watches of the person or of the server takes 18 times as long or more.
 func testLargeHistory(t *testing.T, small, site bloomSite) {
 	t.Helper()
-	beside := commitLargestBatch(t, small)
+	beside := fastestBatch(t, small)
 	fillHistory(t, site)
-	took := commitLargestBatch(t, site)
+	took := fastestBatch(t, site)
 	t.Logf("one batch took %s, and %s beside a small history", took, beside)
 	if took > 10*beside {
 		t.Errorf("one batch took %s, want at most 10 times the %s beside a small history", took, beside)
@@ -348,12 +348,19 @@ func fillHistory(t *testing.T, site bloomSite) {
 	}
 }
 
-func commitLargestBatch(t *testing.T, site bloomSite) time.Duration {
+// fastestBatch commits three batches, because a computer can stop one of them for a while.
+func fastestBatch(t *testing.T, site bloomSite) time.Duration {
+	t.Helper()
+	return min(commitLargestBatch(t, site, 0), commitLargestBatch(t, site, 1), commitLargestBatch(t, site, 2))
+}
+
+func commitLargestBatch(t *testing.T, site bloomSite, round int) time.Duration {
 	t.Helper()
 	job := createClaimedImport(t, site.importFixture, core.ImportSourceBloomExport, "{}")
 	batch := singleImportBatch(site.importFixture, job, core.ImportedWatch{})
 	batch.Records = nil
 	for index := range core.ImportBatchSize {
+		index += round * core.ImportBatchSize // Other plays each time.
 		record := importedRecord(mustID(t), fmt.Sprintf("item-%d", index), site.now.Add(time.Duration(-index)*time.Hour))
 		record.PriorSource, record.PriorRecordID = core.ImportSourceStatisticsBackup, fmt.Sprintf("new-%d", index)
 		record.OriginRecordID = record.PriorRecordID
@@ -363,8 +370,10 @@ func commitLargestBatch(t *testing.T, site bloomSite) time.Duration {
 	defer cancel()
 	began := time.Now()
 	result, err := site.store.CommitImportBatch(ctx, batch)
+	took := time.Since(began)
 	if err != nil || result.Imported != core.ImportBatchSize {
-		t.Fatalf("batch = %+v, %v after %s", result, err, time.Since(began))
+		t.Fatalf("batch = %+v, %v after %s", result, err, took)
 	}
-	return time.Since(began)
+	finishImportFixture(t, site.importFixture, job)
+	return took
 }
