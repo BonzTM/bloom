@@ -203,7 +203,7 @@ const NO_RETRY: Readonly<
   release_gone: (_, site) =>
     `${site} does not have this file for Bloom any more. Search for the release again.`,
   still_at_client: (client) =>
-    `The torrent is still at ${client}, which takes no torrent twice. Start it again there, or remove it there. Then you can retry it here.`,
+    `The torrent is still at ${client}, which takes no torrent twice. Start it again there, or remove it with Remove…. Then you can retry it.`,
 };
 
 // Why a failed or missing download cannot be sent once more. The server has the rule. The page

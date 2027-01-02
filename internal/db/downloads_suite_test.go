@@ -1368,7 +1368,7 @@ func testRetryDownload(t *testing.T, s *downloadSuite) {
 	retry := func(before core.Download) (core.Download, error) {
 		t.Helper()
 		next := s.newDownload(t, before.Release.Fingerprint, at)
-		next.Replaces = before.ID
+		next.Replaces, next.Release.Seeding = before.ID, s.get(t, before.ID).Release.Seeding
 		return next, s.store.RetryDownload(t.Context(), next)
 	}
 	notSent, failed, runs, removed := s.create(t, "not sent"), s.create(t, "failed"), s.create(t, "runs"), s.create(t, "removed")
@@ -1391,6 +1391,9 @@ func testRetryDownload(t *testing.T, s *downloadSuite) {
 		old, stored := s.get(t, before.ID), s.get(t, next.ID)
 		if !old.HandledAt.Equal(at) || old.HandledHow != core.DownloadHandledByRetry || old.Retry() != "" || stored.Phase != core.DownloadWaiting || stored.Replaces != before.ID {
 			t.Errorf("%s: the old one %+v, the new one %+v", before.Release.Fingerprint, old, stored)
+		}
+		if stored.Release.Seeding != before.Release.Seeding || stored.Release.Seeding == (core.Seeding{}) {
+			t.Errorf("%s: the site asked for %+v, and the new one has %+v", before.Release.Fingerprint, before.Release.Seeding, stored.Release.Seeding)
 		}
 		second, err := retry(before)
 		if !errors.Is(err, core.ErrDownloadPhase) {

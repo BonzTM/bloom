@@ -118,7 +118,7 @@ day, Bloom follows it again. Moving its files in qBittorrent does not count as t
 **Retry** sends the release of a download that failed or is missing once more, to the same client, also after you removed the failed job. It is a new download with
 the same title, and the old one goes to **Ended**. It fetches the file again, so it also counts for a daily limit of the site.
 You need `releases.search` too. The row says why when Bloom cannot do it: the client was removed, the site does not have the
-file any more, or a failed torrent is still in qBittorrent, which takes no torrent twice. Remove that one there first.
+file any more, or a failed torrent is still in qBittorrent, which takes no torrent twice. Remove that one first with **Remove…**.
 
 SABnzbd has settings for duplicates. They do not stop a retry of a failed job. A release that SABnzbd **finished** before can be
 refused, paused, or failed there when you send it again, and Bloom shows which.

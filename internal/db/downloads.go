@@ -151,7 +151,7 @@ func sqliteDownloadRow(row sqlite.GetDownloadRow) (postgres.GetDownloadRow, erro
 		IdleMs: row.IdleMs, ByteAt: postgresNullableTime(byteAt), AbsentSince: postgresNullableTime(absent), IsMissing: row.IsMissing != 0, StalledAfterMinutes: row.StalledAfterMinutes,
 		EndedAt: postgresNullableTime(ended), HandledAt: postgresNullableTime(handled), HandledHow: row.HandledHow,
 		RemovedAt: postgresNullableTime(removed), RemovalAt: postgresNullableTime(removal), RemovalUntil: postgresNullableTime(until), RemovalHow: row.RemovalHow,
-		IsBlocked: int32(row.IsBlocked), //nolint:gosec // 0 or 1.
+		IsBlocked:   int32(row.IsBlocked), //nolint:gosec // 0 or 1.
 		SeedMinutes: row.SeedMinutes, SeedPercent: row.SeedPercent,
 	}, errors.Join(removedErr, removalErr, untilErr, endedErr, handledErr, byteErr, absentErr, nextErr, createdErr, updatedErr, intentErr, lookedErr)
 }

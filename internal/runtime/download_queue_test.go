@@ -1205,6 +1205,7 @@ func TestDeskRetriesAFailedDownload(t *testing.T) {
 	desk, err := queue.NewDesk(h.store, foundReleases{"first": {
 		AccountID: "one", SiteID: "site", SiteName: "Site", Protocol: core.IndexerNewznab, Title: "A.Release", Size: 7, Fingerprint: "print",
 		Wanted: core.WantedTitle{Kind: core.MediaKindSeries, TMDBID: 5, Name: "Zoë", Season: &season}, Ref: core.ReleaseRef{SiteID: "site", Sealed: core.NewSecretText("sealed")},
+		Seeding: core.Seeding{Time: 72 * time.Hour, Percent: 110},
 	}}, h.clients, h.clock)
 	if err != nil {
 		t.Fatal(err)
@@ -1242,6 +1243,9 @@ func TestDeskRetriesAFailedDownload(t *testing.T) {
 	clicks.Wait()
 	if len(made) != 1 {
 		t.Fatalf("5 clicks made %d downloads", len(made))
+	}
+	if want := (core.Seeding{Time: 72 * time.Hour, Percent: 110}); made[0].Release.Seeding != want {
+		t.Errorf("the site asked for %+v, and the new one has %+v", want, made[0].Release.Seeding)
 	}
 	next := made[0]
 	if next.Replaces != first.ID || next.Mark == first.Mark || next.Release.Title.Name != "Zoë" || *next.Release.Title.Season != 2 || next.Release.Name != "A.Release" || next.AccountName != "two" {
