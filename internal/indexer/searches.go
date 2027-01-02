@@ -208,7 +208,7 @@ func (s *Searches) releases(answer SiteAnswer) ([]core.StoredRelease, error) {
 			return nil, err
 		}
 		// Without the key, so that a release has the same fingerprint after a new one.
-		name := withoutKey(release.ID.Reveal(), answer.key.Reveal(), false)
+		name := withoutKey(release.ID.Reveal(), answer.key.Reveal(), true)
 		if name == "" {
 			name = release.Title
 		}

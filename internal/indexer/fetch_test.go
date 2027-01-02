@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -346,4 +347,48 @@ func TestAGoodFileEndsTheFailureOfItsSite(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Some sites write the number of a release and the key into one value. Two releases stay two,
+// also after a new key.
+func TestTheFingerprintKeepsWhatIsBesideTheKey(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newSearchHarness(t, "good")
+		const fresh = "another-key-9876543210"
+		prints := func(key string) []string {
+			results := core.IndexerResults{}
+			for _, number := range []string{"1", "2"} {
+				results.Releases = append(results.Releases, core.IndexerRelease{
+					Title: number, ID: core.NewSecretText("https://good.test/details?id=" + number + "." + key), Link: core.NewSecretText("https://good.test/get?id=" + number),
+				})
+			}
+			h.world.answers = map[string]core.IndexerResults{"https://good.test/api": results}
+			stop := h.work(t, h.searches)
+			defer stop()
+			id := h.start(t)
+			time.Sleep(10 * time.Second)
+			releases, err := h.searches.List(t.Context(), searcher, id, nil, 10)
+			if err != nil || len(releases) != 2 {
+				t.Fatalf("%d releases, %v", len(releases), err)
+			}
+			found := map[string]string{}
+			for _, release := range releases {
+				found[release.Title] = release.Fingerprint
+			}
+			return []string{found["1"], found["2"]}
+		}
+		before := prints(siteKey)
+		if before[0] == before[1] {
+			t.Errorf("two releases have one fingerprint: %q", before[0])
+		}
+		settings := usual()
+		settings.Name, settings.Address, settings.APIKey = "good", "https://good.test/api", core.NewSecretText(fresh)
+		if _, err := h.service.Update(t.Context(), h.siteID(t), 1, settings); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Minute)
+		if after := prints(fresh); !slices.Equal(after, before) {
+			t.Errorf("after a new key the fingerprints are %q, want %q", after, before)
+		}
+	})
 }
