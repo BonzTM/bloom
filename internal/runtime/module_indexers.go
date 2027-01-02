@@ -13,6 +13,7 @@ import (
 	"github.com/BonzTM/bloom/internal/db"
 	"github.com/BonzTM/bloom/internal/indexer"
 	"github.com/BonzTM/bloom/internal/indexer/definition"
+	"github.com/BonzTM/bloom/internal/indexer/helper"
 	"github.com/BonzTM/bloom/internal/indexer/sets"
 	"github.com/BonzTM/bloom/internal/secrets"
 )
@@ -24,6 +25,7 @@ type indexersParts struct {
 	loader      *sets.Loader
 	definitions *sets.Manager
 	catalog     *sets.Catalog
+	helper      *helper.Service
 	// searches use the sites.
 	searches *indexer.Searches
 }
@@ -40,13 +42,14 @@ func indexersModule(parts indexersParts) module {
 			{name: "definition sets", run: parts.loader.Run},
 			{name: "definition updates", run: parts.sites.RunUpdates},
 		},
-		alerts: []core.AlertSource{parts.sites},
+		connections: []core.ConnectionChecker{parts.helper},
+		alerts:      []core.AlertSource{parts.sites},
 	}
 }
 
 func (p *indexersParts) addHandlers(deps *httpapi.Deps) {
 	deps.IndexerSites, deps.DefinitionSets, deps.DefinitionCatalog = p.sites, p.definitions, p.catalog
-	deps.ReleaseSearches = p.searches
+	deps.ReleaseSearches, deps.IndexerHelper = p.searches, p.helper
 }
 
 func wireIndexers(
@@ -65,6 +68,9 @@ func wireIndexers(
 	if err = parts.addDefinitions(pool, cfg, clock, logger); err != nil {
 		return indexersParts{}, err
 	}
+	if parts.helper, err = wireIndexerHelper(pool, cfg, switches, gate, clock); err != nil {
+		return indexersParts{}, err
+	}
 	parts.sites, err = indexer.NewService(indexer.Dependencies{
 		Store: store, Cipher: cipher, Gate: gate, Clock: clock, Logger: logger, NewSite: indexer.NewSiteClient,
 		SwitchedAt:  func(ctx context.Context) (time.Time, error) { return switchedAt(ctx, switches, moduleIndexers) },
@@ -75,6 +81,23 @@ func wireIndexers(
 	}
 	parts.searches, err = wireReleaseSearches(pool, cfg, parts.sites)
 	return parts, err
+}
+
+// wireIndexerHelper keeps the helper for sites with a bot check (spec 0007).
+func wireIndexerHelper(
+	pool *sql.DB, cfg config.Config, switches core.ModuleSwitchStore, gate core.ModuleGate, clock core.Clock,
+) (*helper.Service, error) {
+	store, err := db.NewIndexerHelperStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build indexer helper store: %w", err)
+	}
+	return helper.NewService(helper.Dependencies{
+		Store: store, Clock: clock, Gate: gate,
+		Enabled: func(ctx context.Context) (bool, error) {
+			state, stateErr := switches.ModuleState(ctx, moduleIndexers)
+			return state.On, stateErr
+		},
+	})
 }
 
 // addDefinitions keeps the definitions of sites without an API (spec 0007).

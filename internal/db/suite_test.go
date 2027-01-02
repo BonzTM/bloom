@@ -83,6 +83,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runDownloadEngineTests(t, pool, driver)
 	runIndexerSiteEngineTests(t, pool, driver)
 	runDefinitionSiteEngineTests(t, pool, driver)
+	runIndexerHelperEngineTests(t, pool, driver)
 	runReleaseSearchEngineTests(t, pool, driver, store)
 	runAlertEngineTests(t, pool, driver)
 	runMetadataProviderEngineTests(t, pool, driver)

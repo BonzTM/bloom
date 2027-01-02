@@ -37,6 +37,8 @@ var changesWithAPIKey = []string{
 	"PUT /indexers/definitions/set",
 	"POST /indexers/definitions/before",
 	"POST /indexers/definitions/retry",
+	"PUT /indexers/helper",
+	"DELETE /indexers/helper",
 	"POST /indexers/sites",
 	"PUT /indexers/sites/{id}",
 	"DELETE /indexers/sites/{id}",

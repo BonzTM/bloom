@@ -339,14 +339,17 @@ func TestClassify(t *testing.T) {
 	client := func(reason core.DownloadClientReason) error {
 		return fmt.Errorf("check: %w", &core.DownloadClientError{Reason: reason})
 	}
+	helper := func(reason core.IndexerHelperReason) error {
+		return fmt.Errorf("check: %w", &core.IndexerHelperError{Reason: reason})
+	}
 	for want, errs := range map[core.ConnectionFailure][]error{
 		"":                           {nil},
-		core.ConnectionUnreachable:   {manager(core.DownloadManagerUnavailable), media(core.MediaServerUnavailable), client(core.DownloadClientUnreachable), client(core.DownloadClientTimeout), client(core.DownloadClientUnavailable)},
+		core.ConnectionUnreachable:   {manager(core.DownloadManagerUnavailable), media(core.MediaServerUnavailable), client(core.DownloadClientUnreachable), client(core.DownloadClientTimeout), client(core.DownloadClientUnavailable), helper(core.HelperUnreachable), helper(core.HelperTimeout), helper(core.HelperCertificate)},
 		core.ConnectionUnauthorized:  {manager(core.DownloadManagerUnauthorized), media(core.MediaServerUnauthorized), client(core.DownloadClientWrongKey), client(core.DownloadClientWrongLogin), client(core.DownloadClientAccessDenied), client(core.DownloadClientBanned)},
 		core.ConnectionNotFound:      {manager(core.DownloadManagerNotFound), media(core.MediaServerNotFound)},
-		core.ConnectionMalformed:     {manager(core.DownloadManagerMalformed), media(core.MediaServerMalformed), client(core.DownloadClientMalformed)},
+		core.ConnectionMalformed:     {manager(core.DownloadManagerMalformed), media(core.MediaServerMalformed), client(core.DownloadClientMalformed), helper(core.HelperOther), helper(core.HelperFailed)},
 		core.ConnectionCheckFailed:   {manager("new"), media("new"), client("new")},
-		core.ConnectionMisconfigured: {client(core.DownloadClientOldVersion), client(core.DownloadClientUnknownCategory), client(core.DownloadClientAddOnlyKey), client(core.DownloadClientHostRefused), client(core.DownloadClientBlocked)},
+		core.ConnectionMisconfigured: {client(core.DownloadClientOldVersion), client(core.DownloadClientUnknownCategory), client(core.DownloadClientAddOnlyKey), client(core.DownloadClientHostRefused), client(core.DownloadClientBlocked), helper(core.HelperForbidden)},
 	} {
 		for _, err := range errs {
 			if got, known := classify(err); got != want || !known {

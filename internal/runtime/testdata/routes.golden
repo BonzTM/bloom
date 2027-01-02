@@ -60,6 +60,9 @@ PUT /api/v1/indexers/definitions/set access=permission permission=admin.settings
 GET /api/v1/indexers/definitions/sites access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/indexers/definitions/sites/{id} access=permission permission=admin.settings also= any=[] authRequired
 PUT /api/v1/indexers/definitions/source access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/indexers/helper access=permission permission=admin.settings also= any=[] authRequired
+PUT /api/v1/indexers/helper access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
+DELETE /api/v1/indexers/helper access=permission permission=admin.settings also= any=[] authRequired
 POST /api/v1/indexers/releases/{id}/file access=permission permission=releases.search also= any=[] authRequired streaming passiveSession
 POST /api/v1/indexers/searches access=permission permission=releases.search also= any=[] authRequired
 GET /api/v1/indexers/searches/{id} access=permission permission=releases.search also= any=[] authRequired

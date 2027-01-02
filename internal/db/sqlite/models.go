@@ -352,6 +352,13 @@ type ImportUpload struct {
 	CreatedAt  string
 }
 
+type IndexerHelper struct {
+	Singleton int64
+	ID        string
+	Address   string
+	ChangedAt string
+}
+
 type IndexerSite struct {
 	ID                   string
 	Protocol             string

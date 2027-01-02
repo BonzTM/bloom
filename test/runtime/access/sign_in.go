@@ -33,6 +33,7 @@ var keyMayChange = map[string]keyMay{
 	"definition_source":                  anything,
 	"definitions":                        anything,
 	"imports":                            anything,
+	"indexer_helper":                     anything,
 	"indexer_sites":                      anything,
 	"indexer_site_uses":                  anything,
 	"release_results":                    anything,

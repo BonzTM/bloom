@@ -105,6 +105,7 @@ var laterRecords = []string{
 		VALUES ('00000000-0000-4000-8000-0000000000ee', 'newznab', 'Site "A"', 'site "a"', 'https://site.test/api', 5, '{"Modes":{},"Categories":[2000]}', 3,
 		'2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z',
 		4, 2, '2026-03-04T05:06:07.000000Z', 'host_not_allowed', 'files.test', '2026-03-04T05:07:07.000000Z', '2026-03-04T05:08:07.000000Z')`,
+	`INSERT INTO indexer_helper (singleton, id, address, changed_at) VALUES (1, '00000000-0000-4000-8000-0000000000f1', 'http://10.0.0.5:8191', '2026-03-04T05:06:07.000000Z')`,
 	`INSERT INTO indexer_site_uses (id, site_id, kind, used_at) VALUES ('00000000-0000-4000-8000-0000000000ef', '00000000-0000-4000-8000-0000000000ee', 'search', '2026-03-04T05:06:07.000000Z')`,
 	`INSERT INTO release_searches (id, account_id, query, created_at, ends_at)
 		SELECT '00000000-0000-4000-8000-0000000000f0', id, '{"Kind":"text","Text":"Zoë"}', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:47.000000Z' FROM accounts LIMIT 1`,

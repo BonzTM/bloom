@@ -1473,6 +1473,53 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/helper:
+    get:
+      tags: [indexers]
+      operationId: getIndexerHelper
+      summary: Read the helper for bot checks.
+      description: Requires `admin.settings`. The answer has no `helper` while it is off. `GET /api/v1/connections` tells whether it works.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      responses:
+        "200": { description: "The helper, if there is one.", content: { application/json: { schema: { $ref: "#/components/schemas/IndexerHelperState" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    put:
+      tags: [indexers]
+      operationId: saveIndexerHelper
+      summary: Check the helper for bot checks and save its address.
+      description: |
+        Requires `admin.settings`. The helper is a FlareSolverr that you run. Bloom asks it for its version,
+        which opens no browser. A helper that does not pass is not saved: `422` with
+        `indexer_helper_check_failed` and a `reason`. An address of the machine of Bloom itself, such as
+        `localhost`, is `422` with `validation_failed`. The check takes up to 10 seconds. No site uses the helper yet.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/IndexerHelperRequest" } } } }
+      responses:
+        "200": { description: "The saved helper and its version.", content: { application/json: { schema: { $ref: "#/components/schemas/IndexerHelperState" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      tags: [indexers]
+      operationId: deleteIndexerHelper
+      summary: Turn the helper for bot checks off.
+      description: Requires `admin.settings`. The answer is the same when there is none.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      responses:
+        "204": { description: The helper is off. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/indexers/definitions/source:
     put:
       tags: [indexers]
@@ -8311,7 +8358,7 @@ components:
       required: [kind, id, name, status]
       additionalProperties: false
       properties:
-        kind: { type: string, enum: [download_manager, media_server, download_client] }
+        kind: { type: string, enum: [download_manager, media_server, download_client, indexer_helper] }
         id: { type: string, format: uuid }
         name: { type: string }
         status:
@@ -8946,6 +8993,25 @@ components:
             answers does not work for it yet. It may still finish the last work from before, which
             takes up to 20 seconds.
         changed_at: { type: string, format: date-time, description: Absent when nobody ever switched the module. }
+    IndexerHelperRequest:
+      type: object
+      required: [address]
+      additionalProperties: false
+      properties:
+        address: { type: string, maxLength: 2048, description: "With or without `/v1` at its end, for example `http://192.168.1.20:8191`. Without a user and a query." }
+    IndexerHelperState:
+      type: object
+      additionalProperties: false
+      properties:
+        helper:
+          type: object
+          required: [id, address, changed_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid, description: The same as in the list of connections. Another address gets another one. }
+            address: { type: string }
+            changed_at: { type: string, format: date-time }
+        version: { type: string, description: What the helper said. Only after a save. }
     SwitchModuleRequest:
       type: object
       required: [enabled]
@@ -8962,7 +9028,7 @@ components:
           properties:
             code:
               not:
-                enum: [media_server_failure, download_manager_failure, metadata_provider_failure, indexer_check_failed, download_client_check_failed, indexer_site_waits]
+                enum: [media_server_failure, download_manager_failure, metadata_provider_failure, indexer_check_failed, indexer_helper_check_failed, download_client_check_failed, indexer_site_waits]
           not:
             required: [reason]
         - title: Media-server failure
@@ -8982,6 +9048,10 @@ components:
             code: { const: download_client_check_failed }
             reason:
               enum: [wrong_key, wrong_login, add_only_key, old_version, unknown_category, host_refused, access_denied, banned, unreachable, timeout, blocked_address, certificate, malformed, unavailable, rejected]
+        - title: Failed check of the helper for bot checks
+          properties:
+            code: { const: indexer_helper_check_failed }
+            reason: { enum: [unreachable, timeout, certificate, not_a_helper, helper_failed] }
         - title: Failed check of an indexer site
           properties:
             code: { const: indexer_check_failed }
@@ -9006,12 +9076,13 @@ components:
         reason:
           type: string
           description: |
+            For `indexer_helper_check_failed`, `not_a_helper` says that something else answers at the address.
             For `indexer_check_failed` it is what the operator can act on. `gone` says that the site does not
             have the file of a release any more. For `indexer_site_waits` it is the last failure of the
             site, or `daily_limit`.
             Present only for `media_server_failure`, `download_manager_failure`,
-            `metadata_provider_failure`, `indexer_check_failed`, and `download_client_check_failed`. For
-            the last two, it names what the operator can act on. For metadata failures, `unreachable`
+            `metadata_provider_failure`, `indexer_check_failed`, `indexer_site_waits`, `indexer_helper_check_failed`, and
+            `download_client_check_failed`. For the checks, it names what the operator can act on. For metadata failures, `unreachable`
             covers connection failures, timeouts, and DNS failures before any
             response; `unavailable` covers an upstream 429 or 5xx, plus an
             unexpected 404 from a list endpoint. Metadata retries only 429, 502,
@@ -9024,7 +9095,7 @@ components:
           enum: [unreachable, unauthorized, not_found, malformed, unavailable, wrong_protocol, limited, timeout, too_large,
             rejected, certificate, invalid_address, forbidden_address, private_host, other_port, use_https_address,
             host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, wrong_key, wrong_login, add_only_key,
-            old_version, unknown_category, host_refused, access_denied, banned, blocked_address, gone, daily_limit]
+            old_version, unknown_category, host_refused, access_denied, banned, blocked_address, gone, daily_limit, not_a_helper, helper_failed]
         until:
           type: string
           format: date-time
@@ -9060,6 +9131,7 @@ components:
         - indexer_check_failed
         - indexer_site_changed
         - indexer_definition_changed
+        - indexer_helper_check_failed
         - definition_set_changed
         - indexer_site_off
         - indexer_site_busy

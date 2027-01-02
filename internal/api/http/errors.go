@@ -79,6 +79,7 @@ const (
 	codeReleaseMoved              = "release_moved"
 	codeSearchExpired             = "search_expired"
 	codeTooManySearches           = "too_many_searches"
+	codeIndexerHelperFailed       = "indexer_helper_check_failed"
 	codeDownloadClientCheckFailed = "download_client_check_failed"
 	codeDownloadClientChanged     = "download_client_changed"
 	codeDownloadClientInUse       = "download_client_in_use"
@@ -221,6 +222,9 @@ func specializedErrorClass(err error) (int, string, bool) {
 	if status, code, ok := indexerErrorClass(err); ok {
 		return status, code, true
 	}
+	if indexerHelperReason(err) != "" {
+		return http.StatusUnprocessableEntity, codeIndexerHelperFailed, true
+	}
 	if status, code, ok := downloadClientErrorClass(err); ok {
 		return status, code, true
 	}
@@ -362,6 +366,8 @@ func upstreamFailureReason(err error, code string) string {
 		return indexer.FailureReason(err)
 	case codeDownloadClientCheckFailed:
 		return downloadClientFailureReason(err)
+	case codeIndexerHelperFailed:
+		return indexerHelperReason(err)
 	case codeIndexerSiteWaits:
 		return pauseReason(err)
 	default:

@@ -532,6 +532,23 @@ PUT /indexers/definitions/source
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «tracker set» | lists .set.problems 0, .source.allowed_hosts 1 | changes ~definition_source(«definition set» «tracker set») address=https://sets.invalid/set.zip hosts=files.invalid load_wanted=1 | logs definition_source.update success
+DELETE /indexers/helper
+	needs: admin.settings
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 204 | changes -indexer_helper(singleton=1) | logs indexer_helper.delete success
+GET /indexers/helper
+	needs: admin.settings
+	fields: .helper .helper.address .helper.changed_at .helper.id
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «helper»
+PUT /indexers/helper
+	needs: admin.settings
+	fields: .helper .helper.address .helper.changed_at .helper.id .version
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | sees «helper» | changes ~indexer_helper(singleton=1) address=«helper»/v1 changed_at=<now> id=<new indexer_helper 1> | logs indexer_helper.update success
 POST /indexers/releases/{id}/file
 	needs: releases.search
 	other needs: nobody, else 404 not_found

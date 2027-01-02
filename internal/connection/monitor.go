@@ -246,6 +246,9 @@ func classify(err error) (core.ConnectionFailure, bool) {
 	if clientErr, ok := errors.AsType[*core.DownloadClientError](err); ok {
 		return clientFailure(clientErr.Reason), true
 	}
+	if helperErr, ok := errors.AsType[*core.IndexerHelperError](err); ok {
+		return helperFailure(helperErr.Reason), true
+	}
 	if managerErr, ok := errors.AsType[*core.DownloadManagerError](err); ok {
 		return managerFailure(managerErr.Kind), true
 	}
@@ -287,6 +290,17 @@ func clientFailure(reason core.DownloadClientReason) core.ConnectionFailure {
 		return core.ConnectionMisconfigured
 	default:
 		return core.ConnectionCheckFailed
+	}
+}
+
+func helperFailure(reason core.IndexerHelperReason) core.ConnectionFailure {
+	switch reason {
+	case core.HelperUnreachable, core.HelperTimeout, core.HelperCertificate:
+		return core.ConnectionUnreachable
+	case core.HelperForbidden:
+		return core.ConnectionMisconfigured
+	default:
+		return core.ConnectionMalformed
 	}
 }
 
