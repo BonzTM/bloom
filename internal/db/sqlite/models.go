@@ -410,6 +410,19 @@ type IndexerSiteDefinition struct {
 	UpdateAt       sql.NullString
 }
 
+type IndexerSiteLogin struct {
+	SiteID     string
+	Connection int64
+	RefusedAt  string
+}
+
+type IndexerSiteSession struct {
+	SiteID     string
+	Connection int64
+	Sealed     []byte
+	BeganAt    string
+}
+
 type IndexerSiteUse struct {
 	ID     string
 	SiteID string

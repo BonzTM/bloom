@@ -242,8 +242,14 @@ func (r *restoreRun) differences(ctx context.Context, t *testing.T, g target) []
 		t.Fatal(err)
 	}
 	var different []string
+	restored := (&site{database: g.database}).open(t)
+	defer func() { closeIt(t, restored.Close) }()
+	sessions := -1
+	if err := restored.QueryRowContext(ctx, "SELECT count(*) FROM "+unsavedTable).Scan(&sessions); err != nil || sessions != 0 {
+		t.Errorf("%d sessions after the restore, %v", sessions, err)
+	}
 	for name, digest := range r.want {
-		if found[name] != digest {
+		if name != unsavedTable && found[name] != digest {
 			different = append(different, fmt.Sprintf("%s (%d records, want %d)", name, found[name].Records, digest.Records))
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -84,7 +85,7 @@ func (w *world) newDefinitionSite(site core.IndexerSite, content []byte, values 
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		parts = append(parts, name+"="+values[name])
 	}
-	return &definedSite{fakeSite{world: w, address: site.Address, key: strings.Join(parts, " "), admit: admit}, values, string(content)}, nil
+	return &definedSite{fakeSite{world: w, address: site.Address, key: strings.Join(parts, " "), admit: admit}, values, string(content), "", false, false}, nil
 }
 
 type definedSite struct {
@@ -92,6 +93,11 @@ type definedSite struct {
 
 	values  map[string]string
 	content string
+	// session is the one of this client, or empty for what the operator entered.
+	session string
+	changed bool
+	// stays keeps the session also when the site refuses it.
+	stays bool
 }
 
 // versionAnswer is how a site answers to one version of its definition.
@@ -111,33 +117,104 @@ func (s *definedSite) answer() (versionAnswer, bool) {
 	return versionAnswer{}, false
 }
 
-func (s *definedSite) Capabilities(ctx context.Context) (core.IndexerCapabilities, error) {
-	offered, err := s.fakeSite.Capabilities(ctx)
-	answer, _ := s.answer()
-	return offered, cmp.Or(err, answer.capabilities)
+func (s *definedSite) KeepsSession() bool { return s.world.rotates }
+
+func (s *definedSite) Session() ([]byte, bool, error) {
+	if s.session == "" {
+		return nil, s.changed, nil
+	}
+	return []byte(s.session), s.changed, nil
 }
 
-func (s *definedSite) Search(ctx context.Context, query core.IndexerQuery) (core.IndexerResults, error) {
-	results, err := s.fakeSite.Search(ctx, query)
-	if answer, ok := s.answer(); ok {
-		results.Releases = found(answer.titles...).Releases
-		err = cmp.Or(err, answer.search)
+func (s *definedSite) CallsFor(core.IndexerUseKind) int { return max(s.world.steps, 1) }
+
+func (s *definedSite) StayInSession() { s.stays = true }
+
+func (s *definedSite) BeginAgain() bool {
+	if s.stays || s.session == "" {
+		return false
 	}
+	s.session, s.changed = "", true
+	return true
+}
+
+func (s *definedSite) UseSession(text []byte) error {
+	s.session, s.changed = string(text), false
+	return nil
+}
+
+// visit is one call of a site that changes the session each time. What the operator entered is
+// the session with the number 0, and its name is the cookie.
+func (s *definedSite) visit(ctx context.Context, call func() error) error {
+	if !s.world.rotates {
+		return call()
+	}
+	s.world.mu.Lock()
+	if s.world.pastedOnly {
+		s.world.mu.Unlock()
+		if s.session != "" {
+			return errors.Join(s.call(ctx, "refused"), s.world.forgotten)
+		}
+		return call()
+	}
+	known := s.session == fmt.Sprint(s.values["apikey"], " ", s.world.session) || s.session == "" && s.world.session == 0
+	if known {
+		s.world.session++
+		s.session, s.changed = fmt.Sprint(s.values["apikey"], " ", s.world.session), true
+	}
+	s.world.mu.Unlock()
+	if !known {
+		return errors.Join(s.call(ctx, "refused"), &core.IndexerError{Operation: "visit", Kind: core.IndexerNeedsCookie})
+	}
+	return call()
+}
+
+func (s *definedSite) Capabilities(ctx context.Context) (offered core.IndexerCapabilities, err error) {
+	err = s.visit(ctx, func() error {
+		answer, _ := s.answer()
+		offered, err = s.fakeSite.Capabilities(ctx)
+		if err = cmp.Or(err, answer.capabilities); answer.capabilities != nil && s.world.rotates && !s.stays {
+			s.session, s.changed = "", true // As the real client after a refused look.
+		}
+		if then := s.world.afterCapabilities; then != nil {
+			s.world.afterCapabilities = nil
+			then()
+		}
+		return err
+	})
+	return offered, err
+}
+
+func (s *definedSite) Search(ctx context.Context, query core.IndexerQuery) (results core.IndexerResults, err error) {
+	err = s.visit(ctx, func() error {
+		results, err = s.fakeSite.Search(ctx, query)
+		if answer, ok := s.answer(); ok {
+			results.Releases = found(answer.titles...).Releases
+			err = cmp.Or(err, answer.search)
+		}
+		return err
+	})
 	return results, err
 }
 
 func (s *definedSite) LooksAtLogin() bool { return s.world.byCookie }
 
-func (s *definedSite) LookAtLogin(ctx context.Context) error {
+func (s *definedSite) LookAtLogin(ctx context.Context) (begun bool, err error) {
 	s.world.mu.Lock()
 	takes := s.world.lookTakes
 	s.world.mu.Unlock()
 	select {
 	case <-time.After(takes):
 	case <-ctx.Done():
-		return &core.IndexerError{Operation: "look", Kind: core.IndexerTimeout, Err: ctx.Err()}
+		return false, &core.IndexerError{Operation: "look", Kind: core.IndexerTimeout, Err: ctx.Err()}
 	}
-	return s.call(ctx, "look")
+	s.world.mu.Lock()
+	begun = s.world.pastedOnly && s.session != ""
+	s.world.mu.Unlock()
+	if begun {
+		s.session, s.changed = "", true
+	}
+	return begun, s.call(ctx, "look")
 }
 
 func (s *definedSite) HoldsSecret(text string) bool {

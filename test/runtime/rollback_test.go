@@ -38,6 +38,7 @@ var rollbackChecks = []struct {
 	{"back-keys", checkOlderRefusesKeys},
 	{"back-tracker", checkTrackerOnOlder},
 	{"back-own-site", checkOwnSiteOnOlder},
+	{"back-backup", checkBackupOfOlder},
 	{"back-before-lease-end", checkBeforeLeaseEnd},
 	{"back-after-lease-end", checkAfterLeaseEnd},
 	{"back-alerts", checkAlertsBack},

@@ -190,6 +190,8 @@ backup.
 - It refuses a `BLOOM_SECRET_KEY` that opens none of the stored credentials. When only some
   belong to another key, it makes the backup and warns.
 - In PostgreSQL, a migration waits until the backup ends.
+- It leaves out the sessions of Bloom at indexer sites. A backup that an older version makes after a step back can
+  have them, encrypted. A restore leaves them out.
 
 ### Back up every day
 

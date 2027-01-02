@@ -147,8 +147,10 @@ Some sites know you only by the cookie of your browser. For such a site:
 2. Copy the whole value of the header `Cookie` from a request to the site. The developer tools of the browser show it.
 3. Enter it as the cookie of the site. When the site also asks for the User-Agent, copy that one from the same browser.
 
-Bloom stores the cookie encrypted, and sends it only to the address of the site. It does not keep a new
-cookie that the site sends. A session can end, and then the site often shows an empty list and no error.
+Bloom stores the cookie encrypted, and sends it only to the address of the site. When the site sends a new
+cookie, Bloom goes on with that one, also in every other process, and a backup does not have it. When the site does
+not take that any more, Bloom tries the one that you entered once more. Bloom sets no limit for its age: that is
+up to you and the site. A session can end, and then the site often shows an empty list and no error.
 So Bloom also opens a page that only a signed-in person sees: in each test and regular check, and after a search
 without results, or when something else comes than a list or a file, at most once in 15 minutes. This does not count for your limit in Bloom, but the site may count
 it. When the site does not know you any more, it says that it needs a new cookie, and Bloom waits.

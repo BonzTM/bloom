@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -37,6 +38,10 @@ type Indexer struct {
 	session atomic.Int64
 	// HoldTracker keeps the answers of /tracker back until the caller has gone.
 	HoldTracker atomic.Bool
+	// visit is the number of the cookie that /rotating-cookies takes next.
+	rotating  sync.Mutex
+	visit     int
+	oldVisits atomic.Int64
 }
 
 // Trouble makes /busy ask for a wait of 10 minutes, /picky refuse its key, /broken fail, and

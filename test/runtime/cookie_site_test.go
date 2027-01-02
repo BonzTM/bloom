@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BonzTM/bloom/test/runtime/harness"
 	"github.com/BonzTM/bloom/test/runtime/standin"
 )
 
@@ -150,4 +151,62 @@ func (s *site) cookieStaysInside(ctx context.Context, t *testing.T) {
 			t.Errorf("the %s: has the control %t, has the cookie %t", place, strings.Contains(content, control), standin.HasCookie(content))
 		}
 	}
+}
+
+// checkRotatingCookie: a site takes each cookie only once. Bloom goes on with the one of the
+// last answer: over the check of the new site, a start, a test, and searches of two processes
+// at once. The cookie of the operator alone would work once.
+func checkRotatingCookie(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	s.uploadTrackers(ctx, t)
+	body := s.newDefinedSite(ctx, t, standin.CookieSiteID, "Rotating", standin.RotatingCookiePath)
+	body["settings"] = object{"cookie": standin.RotatingCookie, "useragent": "A browser"}
+	var saved definedSite
+	s.do(ctx, t, http.StatusCreated, "rotating-site", http.MethodPost, "/indexers/sites", body, &saved)
+	if err := errors.Join(s.bloom.Stop(), s.bloom.Start(ctx, *binary)); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.bloom.Beside(ctx, s.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = second.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if stopErr := second.Stop(); stopErr != nil {
+			t.Error(stopErr)
+		}
+	}()
+	time.Sleep(3 * time.Second) // until the second process works for the module
+	beside, err := second.SignIn(ctx, "admin", harness.OwnerPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.do(ctx, t, http.StatusOK, "rotating-test", http.MethodPost, "/indexers/sites/"+saved.ID+"/test", nil, nil)
+	began := len(s.indexer.Calls("", standin.RotatingCookiePath))
+	clients := []*harness.Client{s.api, beside, s.api}
+	searches := make([]releaseSearch, len(clients))
+	for index, client := range clients {
+		if err := client.Expect(ctx, http.StatusAccepted, "rotating-search", http.MethodPost, "/indexers/searches", object{"kind": "text", "text": "a"}, &searches[index]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for index := range searches {
+		s.wait(ctx, t, shortPass, "the searches with a new cookie each are finished", func(ctx context.Context) error {
+			err := clients[index].Expect(ctx, http.StatusOK, "rotating-state", http.MethodGet, "/indexers/searches/"+searches[index].ID, nil, &searches[index])
+			if err == nil && !searches[index].Finished {
+				err = errors.New("not yet")
+			}
+			return err
+		})
+		if state := searches[index].state("Rotating"); state != "site done" {
+			t.Errorf("search %d ended with %q", index, state)
+		}
+	}
+	if calls, old := len(s.indexer.Calls("", standin.RotatingCookiePath))-began, s.indexer.VisitsWithOldCookie(); calls != len(searches) || old != 0 {
+		t.Errorf("%d calls for %d searches, and %d visits with an old cookie in all", calls, len(searches), old)
+	}
+	s.cookieStaysInside(ctx, t)
+	s.do(ctx, t, http.StatusNoContent, "rotating-removed", http.MethodDelete, "/indexers/sites/"+saved.ID, nil, nil)
 }

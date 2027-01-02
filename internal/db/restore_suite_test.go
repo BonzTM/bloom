@@ -99,6 +99,7 @@ func runRestoreSuite(t *testing.T, newDatabase restoreDatabase) {
 		"a text of SQLite":               testRestoreText,
 		"a token stays secret":           testRestoreKeepsTokensSecret,
 		"an older schema":                testRestoreOlderSchema,
+		"a file of an older version":     testRestoreWithSessions,
 		"a database that exists":         testRestoreExisting,
 		"another Bloom starts meanwhile": testRestoreAndStart,
 		"two at the same time":           testRestorePair,
@@ -152,6 +153,28 @@ func testRestoreExact(t *testing.T, cfg config.DatabaseConfig, schema core.Backu
 	// Bloom goes on with it, also with the views and a later migration.
 	if err := errors.Join(db.Migrate(t.Context(), pool, cfg.Driver), db.MigrateDownAll(t.Context(), pool, cfg.Driver), db.Migrate(t.Context(), pool, cfg.Driver)); err != nil {
 		t.Errorf("migrations on the restored database: %v", err)
+	}
+}
+
+// testRestoreWithSessions: after a step back, an older version knows no table that a backup
+// leaves out, so its file has all of them. The restore takes everything but these rows.
+func testRestoreWithSessions(t *testing.T, cfg config.DatabaseConfig, schema core.BackupSchema, rows map[string][][]any) {
+	t.Helper()
+	sessions := core.BackupTable{Name: "indexer_site_sessions", Columns: []core.BackupColumn{
+		{Name: "site_id", Kind: core.BackupText}, {Name: "connection", Kind: core.BackupInteger}, {Name: "sealed", Kind: core.BackupBytes}, {Name: "began_at", Kind: core.BackupText},
+	}}
+	schema.Tables = append(slices.Clone(schema.Tables), sessions)
+	rows = maps.Clone(rows)
+	rows[sessions.Name] = [][]any{{"site", int64(1), []byte{1, 2}, "2026-03-04T05:06:07.000000Z"}}
+	if err := restoreInto(t, cfg).Restore(t.Context(), schema, restoredAt, loadRecords(t.Context(), schema, rows)); err != nil {
+		t.Fatal(err)
+	}
+	pool := openRestored(t, cfg)
+	if count := backupStrings(t, pool, "SELECT CAST(count(*) AS TEXT) FROM indexer_site_sessions"); !slices.Equal(count, []string{"0"}) {
+		t.Errorf("%v sessions after the restore", count)
+	}
+	if count := backupStrings(t, pool, "SELECT CAST(count(*) AS TEXT) FROM accounts"); slices.Equal(count, []string{"0"}) {
+		t.Error("control: no account is there")
 	}
 }
 

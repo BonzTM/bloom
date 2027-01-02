@@ -53,6 +53,15 @@ type Client struct {
 	clock  core.Clock
 	guard  *outbound.Client
 	gap    time.Duration
+	// cookies is nil for a site that does not need any. pasted is how they began.
+	cookies *outbound.Cookies
+	pasted  []outbound.Cookie
+	// begunAgain says that the one way back to pasted is used.
+	begunAgain bool
+	// stays keeps the session also when the site refuses it.
+	stays bool
+	// answeredBefore is the result for which the site has answered the call before a download.
+	answeredBefore string
 }
 
 var _ core.Indexer = (*Client)(nil)
@@ -65,14 +74,23 @@ func New(config Config) (*Client, error) {
 	if missing := config.Site.Definition.Missing(); missing != "" {
 		return nil, fmt.Errorf("%w: %s", ErrNotSupported, missing)
 	}
+	pasted, err := config.Site.PastedCookies(context.Background(), config.Clock.Now())
+	if err != nil {
+		return nil, err
+	}
+	var cookies *outbound.Cookies
+	if config.Site.ByCookie() {
+		cookies = outbound.NewCookies(pasted, config.Clock.Now)
+	}
 	guard, err := outbound.New(outbound.Policy{
+		Cookies: cookies,
 		Address: config.Site.Address, Hosts: config.Hosts, Secrets: config.Site.Secrets(), Redirects: maxRedirects, Magnet: true,
 		Admit: config.Admit, Resolver: config.Resolver, Dialer: config.Dialer,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("site address: %w", err)
 	}
-	return &Client{site: config.Site, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard, gap: config.CallGap}, nil
+	return &Client{site: config.Site, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard, gap: config.CallGap, pasted: pasted, cookies: cookies}, nil
 }
 
 // HoldsSecret reports whether a text has a credential of the site in it.
@@ -88,7 +106,7 @@ func (c *Client) Capabilities(ctx context.Context) (core.IndexerCapabilities, er
 		return core.IndexerCapabilities{}, fmt.Errorf("build the login: %w", err)
 	}
 	if ok {
-		err = c.login(ctx, request, run)
+		_, err = c.look(ctx, request, run)
 	} else {
 		_, err = c.Search(ctx, core.IndexerQuery{Mode: core.IndexerSearchText})
 	}
@@ -103,13 +121,45 @@ func (c *Client) Capabilities(ctx context.Context) (core.IndexerCapabilities, er
 // one, it can look like an empty list.
 func (c *Client) LooksAtLogin() bool { return c.site.ByCookie() && c.site.Definition.Login.Test != nil }
 
-// LookAtLogin makes one call to that page.
-func (c *Client) LookAtLogin(ctx context.Context) error {
+// LookAtLogin makes one call to that page, and a second one when the site only takes what the
+// operator entered and not what it has changed since. begun says that this was so.
+func (c *Client) LookAtLogin(ctx context.Context) (begun bool, err error) {
 	request, run, _, err := c.site.LoginRequest(ctx, c.clock.Now())
 	if err != nil {
-		return fmt.Errorf("build the look at the login: %w", err)
+		return false, fmt.Errorf("build the look at the login: %w", err)
 	}
-	return c.login(ctx, request, run)
+	return c.look(ctx, request, run)
+}
+
+// look has one way back from a changed session to the one of the operator, whatever the site
+// sets meanwhile: many sites give each guest a cookie. A session that the site refuses is none.
+func (c *Client) look(ctx context.Context, request definition.Request, run definition.Run) (begun bool, err error) {
+	changed := c.hasChangedSession()
+	err = c.login(ctx, request, run)
+	if !c.needsCookie(err) {
+		return false, err
+	}
+	if c.stays {
+		return false, err
+	}
+	canBeginAgain := changed && !c.begunAgain
+	c.guard.ReplaceCookies(c.pasted, changed)
+	if !canBeginAgain {
+		return false, err
+	}
+	c.begunAgain = true
+	if err = c.pause(ctx); err != nil {
+		return false, err
+	}
+	if err = c.login(ctx, request, run); c.needsCookie(err) {
+		c.guard.ReplaceCookies(c.pasted, true)
+	}
+	return err == nil, err
+}
+
+func (c *Client) needsCookie(err error) bool {
+	failed, ok := errors.AsType[*core.IndexerError](err)
+	return ok && failed.Kind == core.IndexerNeedsCookie && c.cookies != nil
 }
 
 // login looks only for a refusal. What else the answer has does not matter.

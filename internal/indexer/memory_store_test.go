@@ -20,6 +20,10 @@ type memoryStore struct {
 	setInUse func() string     // Nil is the set of every swap.
 	// lookTime lets two processes find the same sites due before one of them claims any.
 	lookTime time.Duration
+	// sessions are for the connection that is in their key.
+	sessions map[string]map[int64]core.IndexerSession
+	// claimedAtUpdate is for how long the site was still claimed when its settings changed.
+	claimedAtUpdate time.Duration
 }
 
 func (s *memoryStore) ListIndexerSites(context.Context, string, int) ([]core.IndexerSite, error) {
@@ -47,6 +51,7 @@ func (s *memoryStore) CreateIndexerSite(_ context.Context, site core.IndexerSite
 	defer s.mu.Unlock()
 	s.rows[site.ID], s.called[site.ID] = site, site.CreatedAt
 	s.free[site.ID] = site.CreatedAt.Add(site.CallGap())
+	s.beginSession(site, site.Connection)
 	return nil
 }
 
@@ -60,9 +65,11 @@ func (s *memoryStore) UpdateIndexerSite(_ context.Context, site core.IndexerSite
 		return core.ErrIndexerSiteChanged
 	}
 	before := s.rows[site.ID]
+	s.claimedAtUpdate = time.Until(s.free[site.ID])
 	site.Off, site.Failure, site.Connection = before.Off, before.Failure, before.Connection
 	if newConnection {
 		site.Failure, site.Connection = nil, before.Connection+1
+		s.beginSession(site, site.Connection)
 	}
 	s.rows[site.ID] = site
 	return nil
@@ -300,5 +307,46 @@ func (s *memoryStore) JudgeUnusableAgain(context.Context) error {
 			delete(s.judged, id)
 		}
 	}
+	return nil
+}
+
+func (s *memoryStore) beginSession(site core.IndexerSiteRecord, connection int64) {
+	if s.sessions == nil {
+		s.sessions = map[string]map[int64]core.IndexerSession{}
+	}
+	before, had := s.sessions[site.ID][connection-1]
+	delete(s.sessions, site.ID)
+	if site.KeepsSession && had {
+		s.sessions[site.ID] = map[int64]core.IndexerSession{connection: before}
+	}
+	if site.Session != nil {
+		s.sessions[site.ID] = map[int64]core.IndexerSession{connection: *site.Session}
+	}
+}
+
+func (s *memoryStore) IndexerSession(_ context.Context, id string, connection int64) (core.IndexerSession, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.sessions[id][connection]
+	if !ok || s.rows[id].Connection != connection {
+		return core.IndexerSession{}, core.ErrNotFound
+	}
+	return session, nil
+}
+
+func (s *memoryStore) SaveIndexerSession(_ context.Context, id string, connection int64, session core.IndexerSession) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if row, ok := s.rows[id]; !ok || row.Connection != connection {
+		return core.ErrIndexerSiteChanged
+	}
+	s.sessions[id] = map[int64]core.IndexerSession{connection: session}
+	return nil
+}
+
+func (s *memoryStore) DeleteIndexerSession(_ context.Context, id string, connection int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.sessions[id], connection)
 	return nil
 }

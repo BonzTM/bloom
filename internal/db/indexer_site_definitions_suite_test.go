@@ -54,6 +54,7 @@ func runDefinitionSiteEngineTests(t *testing.T, pool *sql.DB, driver config.Driv
 		"waits after a failure":                 {defined, withoutPool(testIndexerSiteWaits)},
 		"turned off and on":                     {defined, withoutPool(testIndexerSiteSwitch)},
 		"keeps its definition":                  {store, withoutPool(testSiteKeepsItsDefinition)},
+		"keeps its session":                     {store, withoutPool(testSiteKeepsItsSession)},
 		"SD-12 an older version sees it as off": {store, testOlderVersionSeesOff},
 		"SD-7 stands to the set in use":         {store, withoutPool(testDefinitionUpdates)},
 		"SD-7 takes the newer definition":       {store, testUseNewerDefinition},
@@ -466,5 +467,74 @@ func testTryKeepsToWaits(t *testing.T, store db.IndexerSiteStore, siteID string,
 		if err := store.ReleaseIndexerCall(t.Context(), claim, siteStart); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A session belongs to one login: another connection begins without it, or with the one that
+// its check began. A process that is late with the old one changes nothing.
+func testSiteKeepsItsSession(t *testing.T, store db.IndexerSiteStore) {
+	t.Helper()
+	read := func(id string, connection int64) string {
+		t.Helper()
+		session, err := store.IndexerSession(t.Context(), id, connection)
+		if errors.Is(err, core.ErrNotFound) {
+			return ""
+		}
+		if err != nil || !session.BeganAt.Equal(siteStart) {
+			t.Fatalf("%+v, %v", session, err)
+		}
+		return string(session.Sealed)
+	}
+	session := func(text string) *core.IndexerSession {
+		return &core.IndexerSession{Sealed: []byte(text), BeganAt: siteStart}
+	}
+	site := withDefinition(newIndexerSite(t, "Site"))
+	site.Session = session("from the check\x00")
+	if err := store.CreateIndexerSite(t.Context(), site); err != nil {
+		t.Fatal(err)
+	}
+	other := withDefinition(newIndexerSite(t, "Other"))
+	if err := store.CreateIndexerSite(t.Context(), other); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := store.GetIndexerSite(t.Context(), site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := stored.Connection
+	if got, none := read(site.ID, first), read(other.ID, first); got != "from the check\x00" || none != "" {
+		t.Errorf("after the creation: %q and %q", got, none)
+	}
+	if err := store.SaveIndexerSession(t.Context(), site.ID, first, *session("changed")); err != nil || read(site.ID, first) != "changed" {
+		t.Errorf("after a change of the site: %q, %v", read(site.ID, first), err)
+	}
+	site.Session, site.Revision, site.UpdatedAt = nil, 2, siteStart
+	if err := store.UpdateIndexerSite(t.Context(), site, false); err != nil || read(site.ID, first) != "changed" {
+		t.Errorf("after another name: %q, %v", read(site.ID, first), err)
+	}
+	site.Revision = 3
+	if err := store.UpdateIndexerSite(t.Context(), site, true); err != nil || read(site.ID, first) != "" || read(site.ID, first+1) != "" {
+		t.Errorf("after another login: %q and %q, %v", read(site.ID, first), read(site.ID, first+1), err)
+	}
+	if err := store.SaveIndexerSession(t.Context(), site.ID, first, *session("late")); !errors.Is(err, core.ErrIndexerSiteChanged) || read(site.ID, first+1) != "" {
+		t.Errorf("a late process: %v", err)
+	}
+	site.Session, site.Revision = session("new"), 4
+	if err := store.UpdateIndexerSite(t.Context(), site, true); err != nil || read(site.ID, first+2) != "new" {
+		t.Errorf("after a login with its session: %q, %v", read(site.ID, first+2), err)
+	}
+	site.Session, site.KeepsSession, site.Revision = nil, true, 5
+	if err := store.UpdateIndexerSite(t.Context(), site, true); err != nil || read(site.ID, first+3) != "new" {
+		t.Errorf("after a change that keeps the login: %q, %v", read(site.ID, first+3), err)
+	}
+	first++
+	if err := store.DeleteIndexerSession(t.Context(), site.ID, first+1); err != nil || read(site.ID, first+2) != "new" {
+		t.Errorf("a late process takes the session of a newer login away: %v", err)
+	}
+	if err := store.DeleteIndexerSession(t.Context(), site.ID, first+2); err != nil || read(site.ID, first+2) != "" {
+		t.Errorf("after the end of the session: %v", err)
+	}
+	if err := store.SaveIndexerSession(t.Context(), "00000000-0000-4000-8000-00000000dead", 1, *session("x")); !errors.Is(err, core.ErrIndexerSiteChanged) {
+		t.Errorf("a site that is gone: %v", err)
 	}
 }

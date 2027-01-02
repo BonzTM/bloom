@@ -34,6 +34,7 @@ func (s *Service) SearchSite(ctx context.Context, id string, wanted core.Release
 	}
 	var answer SiteAnswer
 	var client SiteClient
+	var search siteCall
 	err = s.countedCall(ctx, site, core.IndexerUseSearch, deadline, func(stored core.IndexerSiteRecord) (siteCall, error) {
 		query, fits := fit(wanted, stored.Capabilities)
 		if !fits {
@@ -49,17 +50,18 @@ func (s *Service) SearchSite(ctx context.Context, id string, wanted core.Release
 			return nil, clientErr
 		}
 		answer = SiteAnswer{Site: stored.IndexerSite, key: key, holds: client.HoldsSecret}
-		return func(ctx context.Context) error {
+		search = func(ctx context.Context) error {
 			var callErr error
 			answer.Results, callErr = client.Search(ctx, query)
 			if callErr == nil {
 				callErr = rightProtocol(answer.Results, stored.Protocol)
 			}
 			return callErr
-		}, nil
+		}
+		return search, nil
 	})
 	foundNothing := len(answer.Results.Releases)+len(answer.Results.Skipped) == 0
-	if err = s.settleDoubt(ctx, answer.Site, client, deadline, foundNothing, err); err != nil {
+	if err = s.settleDoubt(ctx, answer.Site, doubt{client, core.IndexerUseSearch, deadline, foundNothing, err, search}); err != nil {
 		return SiteAnswer{}, s.noteFailure(ctx, site, err)
 	}
 	// The answer can have come after the module went off. It counts all the same.

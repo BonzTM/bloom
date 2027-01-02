@@ -319,6 +319,12 @@ func (s *Service) tryCalls(ctx context.Context, stored core.IndexerSiteRecord, n
 	if err != nil {
 		return core.IndexerCapabilities{}, false, err
 	}
+	// The calls go on with the session of the site, as every other call. A refusal can be the
+	// fault of the new definition, so it does not end that session.
+	if keeper, ok := keeperOf(client); ok {
+		keeper.StayInSession()
+		client = s.withSession(client, stored.IndexerSite)
+	}
 	// The gap is the one of the new definition.
 	takes := stored.IndexerSite
 	takes.Definition = next.site.Definition

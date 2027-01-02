@@ -37,6 +37,7 @@ var indexerChecks = []indexerCheck{
 	{"definition-site", checkDefinitionSite},
 	{"page-sites", checkPageSites},
 	{"cookie-site", checkCookieSite},
+	{"rotating-cookie", checkRotatingCookie},
 	{"no-calls-while-off", checkNoCallsWhileOff},
 	{"secrets", checkIndexerSecrets},
 }

@@ -76,6 +76,18 @@ type world struct {
 	lookTakes time.Duration
 	// versions are the answers to a definition with this word in it.
 	versions map[string]versionAnswer
+	// rotates makes a site with a definition change its session with each call, and take only
+	// the last one. session is the number of that one.
+	rotates bool
+	session int
+	// pastedOnly makes the site forget every session but the one of the operator.
+	pastedOnly bool
+	// forgotten is what it says then. Nil is an empty list.
+	forgotten error
+	// steps is how many calls a file needs at a site with a definition, or 0 for one.
+	steps int
+	// afterCapabilities runs once, after the next list of what a site offers.
+	afterCapabilities func()
 }
 
 func (w *world) newSite(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (indexer.SiteClient, error) {

@@ -30,7 +30,7 @@ var backupTables = []string{
 	"alert_channels", "alert_watch", "alerts",
 	"connection_health", "definition_sets", "definition_source", "definitions", "deleted_watches",
 	"download_clients", "download_managers", "downloads", "import_uploads", "imports",
-	"indexer_helper", "indexer_site_definitions", "indexer_site_uses", "indexer_sites",
+	"indexer_helper", "indexer_site_definitions", "indexer_site_logins", "indexer_site_uses", "indexer_sites",
 	"invite_libraries", "invite_provisioning_failures", "invite_redemptions", "invites",
 	"library_episode_files", "library_item_genres", "library_items", "library_syncs",
 	"library_title_records", "library_title_stays", "media_server_exclusions", "media_servers",
@@ -43,6 +43,10 @@ var backupTables = []string{
 	"role_request_quotas", "roles", "sessions", "title_availability_subscriptions",
 	"title_subscription_kinds", "trail_steps", "watch_positions", "watch_segments", "watches",
 }
+
+// unsavedTables are in no backup, and empty after a restore: what they have is soon made anew.
+// A session at a site is a credential that a file of last month should not have.
+var unsavedTables = []string{"indexer_site_sessions"}
 
 // backupLockWait bounds the wait for a migration that runs at the same time.
 const backupLockWait = 30 * time.Second
@@ -172,7 +176,7 @@ func (s *backupSource) readSchema(ctx context.Context, tx *sql.Tx, locked []stri
 	if !slices.Equal(names, locked) {
 		return schema, errors.New("the tables changed while the backup began; try again")
 	}
-	names = slices.DeleteFunc(names, func(name string) bool { return name == migrationTable })
+	names = slices.DeleteFunc(names, func(name string) bool { return name == migrationTable || slices.Contains(unsavedTables, name) })
 	if schema.Version == s.latest {
 		if err = checkBackupTables(names); err != nil {
 			return schema, err
