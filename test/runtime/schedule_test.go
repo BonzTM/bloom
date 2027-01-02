@@ -109,9 +109,14 @@ func waitBackups(ctx context.Context, t *testing.T, s *site, directory string, w
 }
 
 // nextDay makes the backups until now a day older. The real clock stands still, and a
-// file has the second of its start in its name.
+// file has the second of its start in its name. It stops Bloom first: a look between the
+// two changes would take the time of the file for the last good backup, and a look after
+// them would make the backup that the next start has to make.
 func (s *site) nextDay(ctx context.Context, t *testing.T) {
 	t.Helper()
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(time.Second)
 	yesterday := "'" + time.Now().UTC().Add(-25*time.Hour).Format("2006-01-02T15:04:05.000000Z") + "'"
 	for _, statement := range []string{
@@ -124,12 +129,18 @@ func (s *site) nextDay(ctx context.Context, t *testing.T) {
 	}
 }
 
+// nextDay also stops the second process.
+func (s *scheduleSite) nextDay(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if err := s.second.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	s.site.nextDay(ctx, t)
+}
+
 func checkScheduleTwoProcesses(ctx context.Context, t *testing.T, s *scheduleSite) {
 	t.Helper()
 	first := waitBackups(ctx, t, s.site, s.directory, 1)
-	if err := s.bloom.Stop(); err != nil {
-		t.Fatal(err)
-	}
 	s.nextDay(ctx, t)
 	if err := errors.Join(s.bloom.Start(ctx, *binary), s.second.Start(ctx, *binary)); err != nil {
 		t.Fatal(err)
@@ -182,8 +193,8 @@ func checkScheduleKilled(ctx context.Context, t *testing.T, s *scheduleSite) {
 // to the last good backup. Bloom starts each time, and writes nowhere else.
 func checkSchedulePage(ctx context.Context, t *testing.T, s *scheduleSite) {
 	t.Helper()
-	s.nextDay(ctx, t)
 	s.addAlertChannel(ctx, t, "alerts-wanted", true)
+	s.nextDay(ctx, t)
 	parent := t.TempDir()
 	empty := filepath.Join(parent, "empty")
 	if err := os.Mkdir(empty, 0o700); err != nil {
@@ -270,9 +281,6 @@ func checkScheduleForward(ctx context.Context, t *testing.T, s *site, state *rol
 	before := find(state.before["backup_schedule"], "id", "1")
 	if before == nil {
 		t.Fatal("the newer version left no schedule behind")
-	}
-	if err := s.bloom.Stop(); err != nil {
-		t.Fatal(err)
 	}
 	s.nextDay(ctx, t)
 	if err := s.bloom.Start(ctx, *binary); err != nil {
