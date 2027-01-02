@@ -197,6 +197,16 @@ func (s *downloads) RecordDownloadJob(ctx context.Context, clientID string, mark
 	if look.Skipped != "" {
 		return wrapDB(operation, s.recordSkipped(ctx, clientID, mark, look, func() {}))
 	}
+	if look.Location == "" {
+		before, err := s.downloadByMark(ctx, clientID, mark)
+		if errors.Is(err, core.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return wrapDB(operation, err)
+		}
+		look.Location = before.Look.Location // A person still has to find the files.
+	}
 	return wrapDB(operation, s.recordJob(ctx, clientID, mark, jobID, look, look.Number-1))
 }
 
