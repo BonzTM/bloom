@@ -263,6 +263,7 @@ func TestFailuresOfASite(t *testing.T) {
 		"a wrong key":                       {status(http.StatusUnauthorized, ""), core.IndexerUnauthorized, 0},
 		"a wrong key with status 200":       {status(http.StatusOK, `{"error":"Invalid key"}`), core.IndexerUnauthorized, 0},
 		"a wrong key beside an empty list":  {status(http.StatusOK, `{"data":[],"error":"Invalid key"}`), core.IndexerUnauthorized, 0},
+		"a wrong key beside an empty row":   {status(http.StatusOK, `{"data":[{"name":""}],"error":"Invalid key"}`), core.IndexerUnauthorized, 0},
 		"a wrong key with a strange status": {status(http.StatusBadRequest, `{"error":"Invalid key"}`), core.IndexerUnauthorized, 0},
 		"the login page": {func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/login" {
@@ -426,6 +427,47 @@ func TestSearchWithSeveralRequests(t *testing.T) {
 				t.Errorf("%d calls and %d results after %s, %v", calls, len(results.Releases), time.Since(started), err)
 			}
 		})
+	}
+}
+
+// One search brings at most 100 results and 10 MiB, also when it needs two requests.
+func TestLimitsOfASearchWithSeveralRequests(t *testing.T) {
+	t.Parallel()
+	two := strings.Replace(source, "    - path: api/search\n", "    - path: api/old\n      response: {type: json}\n    - path: api/search\n", 1)
+	page := func(results, size int) string {
+		rows := strings.TrimSuffix(strings.Repeat(`{"name":"A","file":"x"},`, results), ",")
+		return `{"data":[` + rows + `],"notes":"` + strings.Repeat("x", size) + `"}`
+	}
+	for name, test := range map[string]struct {
+		answer         string
+		calls, results int
+		want           core.IndexerErrorKind
+	}{
+		"together within the limit": {page(99, 4<<20), 2, 100, ""},
+		"together too large":        {page(1, 6<<20), 2, 0, core.IndexerTooLarge},
+		"100 results at once":       {page(100, 0), 1, 100, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, status(http.StatusOK, test.answer))
+			results, err := newClient(t, w, two, nil).Search(t.Context(), text("a"))
+			failed, _ := errors.AsType[*core.IndexerError](err)
+			if (err != nil) != (test.want != "") || failed != nil && failed.Kind != test.want {
+				t.Errorf("%v, want %q", err, test.want)
+			}
+			if calls := len(w.took()); calls != test.calls || len(results.Releases) != test.results {
+				t.Errorf("%d calls and %d results, want %d and %d", calls, len(results.Releases), test.calls, test.results)
+			}
+		})
+	}
+}
+
+// A site can show its words for a wrong key somewhere beside real results.
+func TestResultsAreKeptBesideAMessage(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, status(http.StatusOK, `{"data":[{"name":"A","file":"x"}],"error":"Invalid key"}`))
+	if results, err := newClient(t, w, source, nil).Search(t.Context(), text("a")); err != nil || len(results.Releases) != 1 {
+		t.Errorf("%+v, %v", results, err)
 	}
 }
 

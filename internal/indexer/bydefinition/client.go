@@ -20,7 +20,7 @@ import (
 
 const (
 	maxResults     = 100
-	maxAnswerBytes = 10 << 20
+	maxSearchBytes = 10 << 20 // For all answers of one search together.
 	maxFileBytes   = 100 << 20
 	maxRedirects   = 5
 	formType       = "application/x-www-form-urlencoded"
@@ -81,24 +81,30 @@ func (c *Client) Capabilities(context.Context) (core.IndexerCapabilities, error)
 	return c.site.Definition.Offers(), nil
 }
 
-// Search returns at most 100 results. When one of several requests fails, the search fails,
-// because nobody would know that a part is missing.
+// Search returns at most 100 results, in the order of the requests, and asks no further when
+// it has them. When one of several requests fails, the search fails, because nobody would
+// know that a part is missing.
 func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.IndexerResults, error) {
 	requests, run, err := c.site.Requests(ctx, query, c.clock.Now())
 	if err != nil {
 		return core.IndexerResults{}, fmt.Errorf("build the search: %w", err)
 	}
 	results := core.IndexerResults{Protocol: core.IndexerTorznab, Skipped: map[core.IndexerSkip]int{}}
+	left := int64(maxSearchBytes)
 	for index, request := range requests {
+		if len(results.Releases) == maxResults {
+			break
+		}
 		if index > 0 {
 			if err := c.pause(ctx); err != nil {
 				return core.IndexerResults{}, err
 			}
 		}
-		answer, err := c.ask(ctx, request, run)
+		answer, size, err := c.ask(ctx, request, run, left)
 		if err != nil {
 			return core.IndexerResults{}, err
 		}
+		left -= size
 		c.collect(&results, answer)
 	}
 	return results, nil
@@ -118,51 +124,54 @@ func (c *Client) pause(ctx context.Context) error {
 	return nil
 }
 
-func (c *Client) ask(ctx context.Context, request definition.Request, run definition.Run) (definition.Answer, error) {
+// ask makes one request of a search. It also returns the size of the answer, which is at
+// most maxBytes.
+func (c *Client) ask(ctx context.Context, request definition.Request, run definition.Run, maxBytes int64) (definition.Answer, int64, error) {
 	const operation = "search"
 	// The answer keeps its room in memory until its results are out of it.
 	done := func() {}
 	defer func() { done() }()
-	response, err := c.send(ctx, request, func(ctx context.Context, body io.Reader) (data []byte, err error) {
+	response, err := c.send(ctx, request, maxBytes, func(ctx context.Context, body io.Reader) (data []byte, err error) {
 		data, done, err = c.reader.Receive(ctx, body)
 		return data, err
 	})
 	if err != nil {
-		return definition.Answer{}, reply.GuardFailure(operation, err)
+		return definition.Answer{}, 0, reply.GuardFailure(operation, err)
 	}
-	var none definition.Answer
+	size := int64(len(response.Body))
 	kind := reply.StatusKind(response.Status)
+	var answer definition.Answer
 	if kind == "" {
-		var answer definition.Answer
 		answer, err = c.reader.ReadAnswer(ctx, c.site.Definition, request.Path, run, response.Body)
-		if ctx.Err() != nil || err == nil && len(answer.Results)+len(answer.Skipped) > 0 {
-			return answer, err
+		if ctx.Err() != nil || err == nil && len(answer.Results) > 0 {
+			return answer, size, err
 		}
 		if err != nil {
 			kind = core.IndexerMalformed
 		}
-		none = answer
 	}
 	// Some sites send their login page, or a message beside an empty list, with a good status.
 	refused, err := c.reader.RefusesLogin(ctx, c.site.Definition, run, response.Body)
 	switch {
 	case err == nil && refused:
 		kind = core.IndexerUnauthorized
+	case kind == "" && err != nil:
+		return definition.Answer{}, 0, fmt.Errorf("look for a refused login: %w", err)
 	case kind == "":
-		return none, nil
+		return answer, size, nil
 	}
 	failed := reply.Failure(operation, kind)
 	failed.RetryAfter = outbound.RetryAfter(response.Header, c.clock.Now())
-	return definition.Answer{}, failed
+	return definition.Answer{}, 0, failed
 }
 
-func (c *Client) send(ctx context.Context, request definition.Request, receive outbound.Receiver) (outbound.Response, error) {
+func (c *Client) send(ctx context.Context, request definition.Request, maxBytes int64, receive outbound.Receiver) (outbound.Response, error) {
 	if request.Method == http.MethodPost {
 		return c.guard.Post(ctx, outbound.Post{
-			URL: request.URL, Header: request.Header, ContentType: formType, Body: request.Form, MaxBytes: maxAnswerBytes, Receive: receive,
+			URL: request.URL, Header: request.Header, ContentType: formType, Body: request.Form, MaxBytes: maxBytes, Receive: receive,
 		})
 	}
-	return c.guard.Get(ctx, outbound.Request{URL: request.URL, Header: request.Header, MaxBytes: maxAnswerBytes, Receive: receive})
+	return c.guard.Get(ctx, outbound.Request{URL: request.URL, Header: request.Header, MaxBytes: maxBytes, Receive: receive})
 }
 
 // collect adds the results with whole links. One that shows a credential on a page is left

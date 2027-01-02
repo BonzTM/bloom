@@ -305,7 +305,8 @@ func (r Run) forAddress() Run {
 // of an ordinary text.
 var secretName = regexp.MustCompile(`(?i)key|pass|cookie|token|secret|2fa|^pin$`)
 
-// Secrets returns the credentials, also one that is the default of its setting. A call to another host must not have them.
+// Secrets returns the credentials, also one that is the default of its setting. A call to
+// another host must not have them.
 func (s Site) Secrets() []core.SecretText {
 	var secrets []core.SecretText
 	for _, setting := range s.Definition.Settings {
