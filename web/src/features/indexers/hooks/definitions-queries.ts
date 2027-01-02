@@ -55,6 +55,8 @@ export function useDefinitionChange(accountId: string) {
           queryClient.setQueryData(queryKey, state);
         } catch (error) {
           news(error);
+          // Only the answer can be lost, and then the change is stored.
+          void queryClient.invalidateQueries({ queryKey });
           throw error;
         }
       },

@@ -162,6 +162,29 @@ it("names another source, and keeps the definitions until its own are there", as
   });
 });
 
+it("shows the source that is stored, when only the answer to the change is lost", async () => {
+  const user = userEvent.setup();
+  const section = await openDefinitions();
+  server.use(
+    http.put(
+      `${PATH}/source`,
+      jsonApi(() => {
+        setMockDefinitions({ ...mockDefinitions, loading: true });
+        return HttpResponse.json(
+          { code: "internal", message: "no answer" },
+          { status: 500 },
+        );
+      }),
+    ),
+  );
+  await user.click(screen.getByRole("button", { name: "Change source" }));
+  await user.click(screen.getByLabelText("The public source"));
+  await user.click(screen.getByRole("button", { name: "Save and download" }));
+  expect(
+    await within(section).findByText(/keeps the ones below/),
+  ).toBeVisible();
+});
+
 it("explains an address that the server refuses", async () => {
   const user = userEvent.setup();
   server.use(
