@@ -172,12 +172,16 @@ function normalizeBaseUrl(baseUrl: URL): URL {
   return normalized;
 }
 
-// The form of our own server: a plain name, or one in UTF-8 with percent signs.
+// The form of our own server: a plain name, in quotes when it has more than letters, or
+// one in UTF-8 with percent signs. A name in quotes can have a semicolon.
 function fileName(disposition: string | null): string {
-  const encoded = /filename\*=utf-8''([^;]+)/iu.exec(disposition ?? "")?.[1];
-  const plain = /filename="?([^";]+)"?/iu.exec(disposition ?? "")?.[1];
+  const header = disposition ?? "";
+  const encoded = /filename\*=utf-8''([^;]+)/iu.exec(header)?.[1];
+  const plain = /filename=(?:"([^"]*)"|([^";]+))/iu.exec(header);
   try {
-    return encoded === undefined ? (plain ?? "") : decodeURIComponent(encoded);
+    return encoded === undefined
+      ? (plain?.[1] ?? plain?.[2] ?? "")
+      : decodeURIComponent(encoded);
   } catch {
     return "";
   }
