@@ -1,11 +1,12 @@
 package standin
 
 import (
+	"bytes"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // The files of the sites. NZB and Torrent are whole ones, and as small as they can be.
@@ -54,9 +55,9 @@ func sendFile(w http.ResponseWriter, r *http.Request) {
 	case "page":
 		writeText(w, "text/html", "<!doctype html><html><body>Sign in</body></html>")
 	case "largest":
-		sendSized(w, LargestFile)
+		sendSized(w, LargestNZB())
 	case "large":
-		sendSized(w, LargestFile+1)
+		sendSized(w, sizedNZB(LargestFile+1))
 	case "elsewhere": // With the key in the address of somebody else.
 		http.Redirect(w, r, "https://elsewhere.example.com/file?apikey="+encodedIndexerKey, http.StatusFound)
 	default: // As some real sites, with the address that was asked for.
@@ -64,21 +65,18 @@ func sendFile(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// sendSized sends NZB with spaces behind it, until it has this size.
-func sendSized(w http.ResponseWriter, size int) {
-	w.Header().Set("Content-Type", "application/x-nzb")
-	w.Header().Set("Content-Length", strconv.Itoa(size))
-	file := io.MultiReader(strings.NewReader(NZB), io.LimitReader(spaces{}, int64(size-len(NZB))))
-	if _, err := io.Copy(w, file); err != nil {
-		return // Bloom leaves before the end of one that is too large.
-	}
+// LargestNZB is NZB with spaces behind it, as large as Bloom takes a file.
+var LargestNZB = sync.OnceValue(func() []byte { return sizedNZB(LargestFile) })
+
+// sizedNZB copies, and sets no single byte: under the race detector each one costs time.
+func sizedNZB(size int) []byte {
+	return append([]byte(NZB), bytes.Repeat([]byte(" "), size-len(NZB))...)
 }
 
-type spaces struct{}
-
-func (spaces) Read(buffer []byte) (int, error) {
-	for index := range buffer {
-		buffer[index] = ' '
+func sendSized(w http.ResponseWriter, file []byte) {
+	w.Header().Set("Content-Type", "application/x-nzb")
+	w.Header().Set("Content-Length", strconv.Itoa(len(file)))
+	if _, err := w.Write(file); err != nil {
+		return // Bloom leaves before the end of one that is too large.
 	}
-	return len(buffer), nil
 }

@@ -51,13 +51,13 @@ var downloadChecks = map[string][]downloadCheck{
 		{"used-id", checkUsedID},
 	},
 	"follow": {
-		{"largest-file", checkLargestFile},
 		{"stalled-and-missing", checkStalledAndMissing},
 		{"left-and-handled", checkLeftAndHandled},
 		{"removed-once", checkRemovedOnce},
 		{"removal-unclear", checkRemovalWithoutAnswer},
 		{"only-searching", checkOnlySearching},
 		{"secret-of-a-torrent", checkTrackerSecret},
+		{"largest-file", checkLargestFile}, // Last, because in CI most other checks have ended by then.
 	},
 }
 
@@ -345,8 +345,8 @@ func checkSendOnce(ctx context.Context, t *testing.T, s *downloadSite) {
 		}
 		s.assertJobs(t, "after two clicks", kind, name, 1)
 		for _, job := range s.downloadClients.Jobs(kind) {
-			if job.Category != standin.ClientCategory || job.Mark() == "" || len(job.File) == 0 {
-				t.Errorf("%s got the job %q in %q with %d bytes", kind, job.Name, job.Category, len(job.File))
+			if file, err := job.Content(); job.Category != standin.ClientCategory || job.Mark() == "" || len(file) == 0 || err != nil {
+				t.Errorf("%s got the job %q in %q with %d bytes, %v", kind, job.Name, job.Category, len(file), err)
 			}
 		}
 	}
@@ -375,9 +375,13 @@ func checkLargestFile(ctx context.Context, t *testing.T, s *downloadSite) {
 	for _, kind := range []string{"sabnzbd", "nzbget"} {
 		s.wanted[kind+" largest"], s.wanted[kind+" large"] = 1, 0
 		s.until(ctx, t, kind+" has the largest file", send(kind, "largest"), "following")
+		s.assertJobs(t, "after the largest file", kind, "largest", 1)
 		for _, job := range s.downloadClients.Jobs(kind) {
-			if len(job.File) != standin.LargestFile || !bytes.HasPrefix(job.File, []byte(standin.NZB)) {
-				t.Errorf("%s got %d bytes of %s", kind, len(job.File), job.Name)
+			if !strings.HasPrefix(job.Name, "largest ") {
+				continue // of a check before this one
+			}
+			if file, err := job.Content(); err != nil || !bytes.Equal(file, standin.LargestNZB()) {
+				t.Errorf("%s got %d bytes of %s, and not the whole file: %v", kind, len(file), job.Name, err)
 			}
 		}
 		if refused := s.until(ctx, t, "a larger file is refused", send(kind, "large"), "failed"); refused.Reason != "site_too_large" {

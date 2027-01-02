@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -197,7 +198,7 @@ func (s *Server) Calls(method, pathPrefix string) []Call {
 
 func (s *Server) record(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
+		body, err := readBody(r)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -224,6 +225,38 @@ func (s *Server) record(next http.Handler) http.Handler {
 		defer s.mu.Unlock()
 		s.calls[index].Status = answer.status
 	})
+}
+
+// readBody takes the room once when the length is known. To grow by steps costs the most for the
+// largest file, and the race detector multiplies that.
+func readBody(r *http.Request) ([]byte, error) {
+	if r.ContentLength < 0 || r.ContentLength > maxBody {
+		return io.ReadAll(io.LimitReader(r.Body, maxBody))
+	}
+	body := make([]byte, r.ContentLength)
+	_, err := io.ReadFull(r.Body, body)
+	return body, err
+}
+
+// takeFile cuts the file out of a body, between these two texts, and leaves the rest to be read.
+// The parsers of the standard library look at each byte, which costs 27 times as much under the
+// race detector: with 32 MiB, a busy machine of CI did not answer for 37 seconds.
+func takeFile(r *http.Request, before, after string) ([]byte, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return nil, err
+	}
+	rest := body
+	var file []byte
+	if start := bytes.Index(body, []byte(before)); start >= 0 {
+		start += len(before)
+		if length := bytes.Index(body[start:], []byte(after)); length >= 0 {
+			file = body[start : start+length]
+			rest = slices.Concat(body[:start], body[start+length:])
+		}
+	}
+	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(rest)), int64(len(rest))
+	return file, nil
 }
 
 type statusWriter struct {

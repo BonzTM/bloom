@@ -35,7 +35,9 @@ const (
 type ClientJob struct {
 	Client, ID, Name, Tags, Category string
 	File                             []byte
-	Hidden, Finished, Paused         bool
+	// InBase64 says that File is as NZBGet gets it. Content decodes it, after the answer.
+	InBase64                 bool
+	Hidden, Finished, Paused bool
 	// Stays is a job that a removal leaves, for a check that removes it many times.
 	Stays bool
 	// Failure makes it a failed job, in the words of the client.
@@ -131,6 +133,14 @@ func (d *DownloadClients) Put(job ClientJob) {
 	d.jobs = append(d.jobs, job)
 }
 
+// Content is the file that the client got.
+func (j ClientJob) Content() ([]byte, error) {
+	if !j.InBase64 {
+		return j.File, nil
+	}
+	return base64.StdEncoding.DecodeString(string(j.File))
+}
+
 func take(hooks map[string]func(), kind string) func() {
 	run := hooks[kind]
 	delete(hooks, kind)
@@ -214,13 +224,11 @@ func (d *DownloadClients) visible(kind string, finished bool) []ClientJob {
 	return slices.DeleteFunc(d.Jobs(kind), func(job ClientJob) bool { return job.Hidden || (job.Finished || job.Failure != "") != finished })
 }
 
-func (d *DownloadClients) addSABnzbd(w http.ResponseWriter, r *http.Request) {
-	file, _, err := r.FormFile("name")
-	if err != nil {
+func (d *DownloadClients) addSABnzbd(w http.ResponseWriter, r *http.Request, content []byte) {
+	if _, _, err := r.FormFile("name"); err != nil {
 		writeText(w, "application/json", `{"status":false,"error":"expects one parameter"}`)
 		return
 	}
-	content := readAll(file)
 	d.add(w, ClientJob{Client: "sabnzbd", Name: r.FormValue("nzbname"), Category: r.FormValue("cat"), File: content},
 		func(job ClientJob) { answer(w, map[string]any{"status": true, "nzo_ids": []string{job.ID}}) },
 		func() { writeText(w, "application/json", `{"status": false, "nzo_ids": []}`) },
@@ -244,7 +252,7 @@ func (d *DownloadClients) listSABnzbd(w http.ResponseWriter, mode string) {
 	answer(w, map[string]any{mode: map[string]any{"status": "Downloading", "paused": false, "noofslots": len(slots), "slots": slots}})
 }
 
-func (d *DownloadClients) callNZBGet(w http.ResponseWriter, method string, arguments []json.RawMessage, ended func()) {
+func (d *DownloadClients) callNZBGet(w http.ResponseWriter, method string, arguments []json.RawMessage, file []byte, ended func()) {
 	result := func(value any) { answer(w, map[string]any{"version": "1.1", "result": value}) }
 	switch method {
 	case "version":
@@ -276,17 +284,12 @@ func (d *DownloadClients) callNZBGet(w http.ResponseWriter, method string, argum
 	case "editqueue":
 		d.changeNZBGet(w, arguments, result)
 	case "append":
-		var name, file, category string
-		if len(arguments) < 3 || json.Unmarshal(arguments[0], &name) != nil || json.Unmarshal(arguments[1], &file) != nil || json.Unmarshal(arguments[2], &category) != nil {
+		var name, category string
+		if len(arguments) < 3 || json.Unmarshal(arguments[0], &name) != nil || string(arguments[1]) != `""` || json.Unmarshal(arguments[2], &category) != nil {
 			http.Error(w, "wrong arguments", http.StatusBadRequest)
 			return
 		}
-		content, err := base64.StdEncoding.DecodeString(file)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		d.add(w, ClientJob{Client: "nzbget", Name: strings.TrimSuffix(name, ".nzb"), Category: category, File: content},
+		d.add(w, ClientJob{Client: "nzbget", Name: strings.TrimSuffix(name, ".nzb"), Category: category, File: file, InBase64: true},
 			func(job ClientJob) { result(wholeNumber(job.ID)) },
 			func() {
 				answer(w, map[string]any{"version": "1.1", "error": map[string]any{"name": "JSONRPCError", "code": 4, "message": "Invalid parameter"}})

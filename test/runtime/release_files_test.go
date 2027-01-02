@@ -126,7 +126,7 @@ func (s *searchSite) saveLargest(ctx context.Context, t *testing.T, person *harn
 	}
 	defer closeIt(t, response.Body.Close)
 	file, err := io.ReadAll(response.Body)
-	if err != nil || response.StatusCode != http.StatusOK || len(file) != standin.LargestFile || string(bytes.TrimRight(file, " ")) != standin.NZB {
+	if err != nil || response.StatusCode != http.StatusOK || !bytes.Equal(file, standin.LargestNZB()) {
 		t.Errorf("a file of exactly the limit: %d with %d bytes, %v", response.StatusCode, len(file), err)
 	}
 }
