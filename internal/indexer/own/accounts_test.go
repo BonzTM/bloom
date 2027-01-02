@@ -292,6 +292,59 @@ func TestAnotherHostEndsNoSession(t *testing.T) {
 	}
 }
 
+// After the password, a site can lead to another host that the operator allowed. What that one
+// says is no answer to the login, so it refuses nothing.
+func TestAnotherHostAnswersNoLogin(t *testing.T) {
+	for id, there := range map[string]string{"alpharatio": loginForm} {
+		w := newWorld(t, leadsTo(says(http.StatusOK, there)))
+		client := newClient(t, w, id, "files.test")
+		sent, err := client.SignIn(t.Context())
+		if text, _, _ := client.Session(); !sent || kindOf(err) != core.IndexerLoginUnclear || len(text) != 0 { //nolint:errcheck // An error comes without a text.
+			t.Errorf("%s: %t, %v, the session %q", id, sent, err, text)
+		}
+	}
+}
+
+// leadsTo is a site that leads each call to another host.
+func leadsTo(there http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Host == "files.test" {
+			there(w, r)
+			return
+		}
+		w.Header().Set("Location", "http://files.test/login.php")
+		w.WriteHeader(http.StatusFound)
+	}
+}
+
+// Another host can stand before a search too, such as a mirror or a check. Its page knows no
+// account, and that says nothing about the cookie or the session at the site.
+func TestAnotherHostAsksForNoCookie(t *testing.T) {
+	for _, id := range []string{"iptorrents", "greatposterwall", "alpharatio"} {
+		for _, page := range []string{loginForm, "<html>Wait a moment</html>", `{"status":"failure","error":"bad credentials"}`} {
+			client := newClient(t, newWorld(t, leadsTo(says(http.StatusOK, page))), id, "files.test")
+			if _, err := client.Search(t.Context(), core.IndexerQuery{}); kindOf(err) != core.IndexerUnknownAnswer {
+				t.Errorf("%s, %s: %v", id, page, err)
+			}
+		}
+	}
+}
+
+// The time of a group is a number or a date. A date is in the zone of the site.
+func TestTimeOfAGroup(t *testing.T) {
+	for id, hour := range map[string]int{"alpharatio": 3, "greatposterwall": -5} {
+		for text, want := range map[string]time.Time{
+			`"1798859045"`: time.Unix(1798859045, 0).UTC(), `"2027-01-02 03:04:05"`: time.Date(2027, 1, 2, hour, 4, 5, 0, time.UTC), `"yesterday"`: {}, `""`: {},
+		} {
+			answer := `{"status":"success","response":{"results":[{"groupId":3,"groupName":"Name","groupTime":` + text + `,"torrents":[{"torrentId":7,"fileName":"Name"}]}]}}`
+			found, err := sites[id].speaks.read(accountOf(new(sites[id].about)), []byte(answer))
+			if err != nil || len(found.releases) != 1 || !found.releases[0].PublishedAt.Equal(want) {
+				t.Errorf("%s, %s: %+v, %v", id, text, found, err)
+			}
+		}
+	}
+}
+
 // Somebody can enter the cookie of a browser in place of a name and a password. The site can
 // change it, and there is one way back to what was entered.
 func TestCookieInPlaceOfAPassword(t *testing.T) {
@@ -317,6 +370,9 @@ func TestCookieInPlaceOfAPassword(t *testing.T) {
 		}
 		if text, changed, err := client.Session(); err != nil || !changed || len(text) != 0 {
 			t.Errorf("after the way back: %q, %t, %v", text, changed, err)
+		}
+		if _, err := client.Search(t.Context(), core.IndexerQuery{}); err != nil || client.BeginAgain() {
+			t.Errorf("after the site has renewed it again, there is a second way back, %v", err)
 		}
 		stays := newClient(t, newWorld(t, renews), id)
 		stays.StayInSession()

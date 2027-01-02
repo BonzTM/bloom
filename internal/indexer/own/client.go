@@ -230,7 +230,7 @@ func (c *Client) call(ctx context.Context, operation string, one request, maxByt
 			return 0, context.Cause(ctx)
 		}
 		if err != nil {
-			kind = kindOfReading(err)
+			kind = c.kindOfPage(err, response)
 		}
 	}
 	if kind != "" {

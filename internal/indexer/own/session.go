@@ -132,6 +132,16 @@ func (c *Client) ofAccount(ctx context.Context, kind core.IndexerErrorKind, resp
 	return core.IndexerNeedsCookie
 }
 
+// kindOfPage: the page of another host can look like one for strangers, and says nothing about
+// the account.
+func (c *Client) kindOfPage(err error, response outbound.Response) core.IndexerErrorKind {
+	kind := kindOfReading(err)
+	if kind == core.IndexerUnauthorized && c.login != nil && !c.isOfSite(response) {
+		return core.IndexerUnknownAnswer
+	}
+	return kind
+}
+
 // isOfSite tells that the site itself gave the answer, and not another host after a redirect.
 func (c *Client) isOfSite(response outbound.Response) bool {
 	from, err := url.Parse(response.Address.Reveal())
@@ -219,6 +229,8 @@ func (c *Client) judgeLogin(ctx context.Context, response outbound.Response) err
 	switch {
 	case response.Status == http.StatusTooManyRequests || outbound.RetryAfter(response.Header, c.clock.Now()) > 0:
 		return reply.Refused(loginOperation, core.IndexerLimited, response.Header, c.clock.Now())
+	case !c.isOfSite(response):
+		return reply.Failure(loginOperation, core.IndexerLoginUnclear)
 	case response.Status < http.StatusInternalServerError && c.asksForPassword(ctx, response.Body):
 		return reply.Failure(loginOperation, core.IndexerLoginRefused)
 	case reply.StatusKind(response.Status) != "":

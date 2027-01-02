@@ -168,6 +168,9 @@ func (g gazelle) row(a account, group gazelleGroup, one gazelleTorrent) row {
 	if found.published.IsZero() {
 		found.published = unix(string(group.Time))
 	}
+	if found.published.IsZero() { // The same field is a date at some sites.
+		found.published = when(string(group.Time), cmp.Or(g.zone, time.UTC))
+	}
 	if one.TorrentID != "" {
 		found.link = a.at(cmp.Or(g.file, "ajax.php"), url.Values{"action": {"download"}, "id": {string(one.TorrentID)}})
 		found.details = a.at("torrents.php", url.Values{"id": {string(group.ID)}, "torrentid": {string(one.TorrentID)}})

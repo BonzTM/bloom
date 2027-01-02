@@ -147,7 +147,7 @@ var (
 // readIPTorrents finds the results in the page for an account.
 func readIPTorrents(a account, data []byte, page *html.Node, now time.Time) (listing, error) {
 	if !bytes.Contains(data, []byte(signedInAtIPTorrents)) {
-		return listing{}, &refusal{core.IndexerNeedsCookie}
+		return listing{}, &refusal{core.IndexerUnauthorized}
 	}
 	table := ipTable.MatchFirst(page)
 	if table == nil {
