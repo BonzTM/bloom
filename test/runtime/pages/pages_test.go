@@ -56,6 +56,23 @@ func TestEveryRouteWithAnIDHasAnExample(t *testing.T) {
 	}
 }
 
+func TestEveryPageWithAParameterHasAValue(t *testing.T) {
+	router, upgradeCheck := read(t, "web/src/app/router.tsx"), read(t, "test/runtime/pages_test.go")
+	if err := CheckPages(router, upgradeCheck); err != nil {
+		t.Error(err)
+	}
+	const plain, one = "\n      path: \"things\",\n", "\n      path: \"things/:id\",\n"
+	if err := CheckPages(append(slices.Clone(router), one...), upgradeCheck); err == nil || !strings.Contains(err.Error(), `"/things/:id"`) {
+		t.Errorf("a page without a value: %v", err)
+	}
+	if err := CheckPages(append(slices.Clone(router), plain...), upgradeCheck); err != nil {
+		t.Errorf("a page without a parameter: %v", err)
+	}
+	if CheckPages(nil, upgradeCheck) == nil {
+		t.Error("no router is accepted")
+	}
+}
+
 // Every link of the menu leads to an address that the router has.
 func TestWebAddressesHaveTheMenu(t *testing.T) {
 	addresses, err := Web(read(t, "web/src/app/router.tsx"))

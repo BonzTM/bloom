@@ -215,3 +215,37 @@ func Web(router []byte) ([]string, error) {
 	}
 	return addresses, nil
 }
+
+// patternLine finds the pages in the router. The ones below /admin are deeper.
+var patternLine = regexp.MustCompile(`(?m)^( +)path: "([^"]+)"`)
+
+// Patterns returns each page of the router with its parameters, without the start page.
+func Patterns(router []byte) []string {
+	var patterns []string
+	for _, match := range patternLine.FindAllStringSubmatch(string(router), -1) {
+		pattern := "/" + strings.TrimPrefix(match[2], "/")
+		if len(match[1]) > 8 {
+			pattern = "/admin" + pattern
+		}
+		if pattern != "/" && pattern != "/*" {
+			patterns = append(patterns, pattern)
+		}
+	}
+	return patterns
+}
+
+// CheckPages compares the pages that have a parameter with the values in the source of the
+// upgrade check, so that a new one without a value is found here, and not first in a run.
+func CheckPages(router, upgradeCheck []byte) error {
+	var missing []string
+	patterns := Patterns(router)
+	for _, pattern := range patterns {
+		if strings.ContainsAny(pattern, ":*") && !strings.Contains(string(upgradeCheck), `"`+pattern+`"`) {
+			missing = append(missing, pattern)
+		}
+	}
+	if len(patterns) == 0 || len(missing) > 0 {
+		return fmt.Errorf("of %d pages, these have no value in olderPages in test/runtime/pages_test.go: %q", len(patterns), missing)
+	}
+	return nil
+}
