@@ -74,16 +74,19 @@ WHERE phase = 'sending' AND (claim_until <= sqlc.arg(settled_at) OR claim_until 
 UPDATE downloads SET phase = 'uncertain', reason = sqlc.arg(reason), updated_at = sqlc.arg(settled_at)
 WHERE phase IN ('waiting', 'sending') AND restores_seen < (SELECT COUNT(*) FROM restores);
 
+-- Some for each client, so that many for one of them hide no other one.
 -- name: DueDownloads :many
-SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
-       CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
-       d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
-       d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
-       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at
-FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
-WHERE d.phase = 'waiting' AND d.next_try_at <= sqlc.arg(due_at) AND (d.claim_until <= sqlc.arg(due_at) OR d.claim_until > sqlc.arg(unreal_at))
-ORDER BY d.next_try_at, d.id
-LIMIT sqlc.arg(page_size);
+WITH ranked AS (
+    SELECT d.id, d.client_id, d.next_try_at,
+           ROW_NUMBER() OVER (PARTITION BY d.client_id ORDER BY d.next_try_at, d.id) AS place
+    FROM downloads AS d
+    WHERE d.phase = 'waiting' AND d.next_try_at <= sqlc.arg(due_at)
+      AND (d.claim_until <= sqlc.arg(due_at) OR d.claim_until > sqlc.arg(unreal_at))
+)
+SELECT id, client_id
+FROM ranked
+WHERE place <= CAST(sqlc.arg(for_each_client) AS INTEGER)
+ORDER BY next_try_at, id;
 
 -- name: ClaimDownload :execrows
 UPDATE downloads SET claim_until = sqlc.arg(until_at)
@@ -116,6 +119,11 @@ SET phase = sqlc.arg(phase), reason = sqlc.arg(reason), tries = sqlc.arg(tries),
     intent_at = CASE WHEN CAST(sqlc.arg(keep_intent) AS INTEGER) = 1 THEN intent_at ELSE NULL END,
     sealed_ref = CASE WHEN CAST(sqlc.arg(keep_ref) AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
 WHERE id = sqlc.arg(id) AND phase IN ('sending', 'uncertain') AND intent_at = sqlc.narg(intent_at);
+
+-- The client has something new, so nobody waits for the next look.
+-- name: HurryDownloadClientLook :exec
+UPDATE download_clients SET next_look_at = sqlc.arg(at)
+WHERE download_clients.id = (SELECT d.client_id FROM downloads AS d WHERE d.id = sqlc.arg(download_id)) AND next_look_at > sqlc.arg(at);
 
 -- A job can exist after an intent, and after a restore also without one. After Give up, somebody
 -- who waits for it has some time to see it.

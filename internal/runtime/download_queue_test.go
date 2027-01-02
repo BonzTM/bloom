@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -38,8 +40,9 @@ type program struct {
 	skipped []core.SkippedDownloadJob
 	added   []core.DownloadAddition
 	asked   int
-	// during runs in the middle of a check.
-	during func()
+	checks  int
+	// during runs in the middle of a check, and atAdd while the client takes a file.
+	during, atAdd func()
 }
 
 func (p *program) Test(context.Context, string) (core.DownloadClientInfo, error) {
@@ -48,6 +51,7 @@ func (p *program) Test(context.Context, string) (core.DownloadClientInfo, error)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.checks++
 	return core.DownloadClientInfo{Version: "1", Refuses: p.refuses}, p.notReady
 }
 
@@ -62,6 +66,9 @@ func (p *program) Jobs(context.Context) (core.DownloadJobs, error) {
 }
 
 func (p *program) Add(_ context.Context, addition core.DownloadAddition) (string, error) {
+	if p.atAdd != nil {
+		p.atAdd()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.added = append(p.added, addition)
@@ -82,6 +89,12 @@ func (p *program) set(change func(*program)) {
 	change(p)
 }
 
+func (p *program) questions() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.asked
+}
+
 func (p *program) accepted() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -94,6 +107,8 @@ type releaseSite struct {
 	err     error
 	file    core.IndexerFile
 	fetches int
+	// fetched runs when a file comes.
+	fetched func()
 }
 
 func (r *releaseSite) FetchRelease(_ context.Context, ref core.ReleaseRef) (core.IndexerFile, error) {
@@ -103,6 +118,9 @@ func (r *releaseSite) FetchRelease(_ context.Context, ref core.ReleaseRef) (core
 		return core.IndexerFile{}, errors.New("another reference")
 	}
 	r.fetches++
+	if r.fetched != nil {
+		r.fetched()
+	}
 	return r.file, r.err
 }
 
@@ -404,7 +422,7 @@ func TestQueueNeverSendsTwice(t *testing.T) {
 		h := newQueueHarness(t)
 		client := h.client(t, "SABnzbd", core.DownloadClientSABnzbd)
 		download := h.send(t, client, "A")
-		if claimed, err := h.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: download.ID, At: queueStart, Until: queueStart.Add(100 * time.Second)}); err != nil || !claimed {
+		if _, claimed, err := h.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: download.ID, At: queueStart, Until: queueStart.Add(100 * time.Second)}); err != nil || !claimed {
 			t.Fatal(claimed, err)
 		}
 		h.queue = h.process(t)
@@ -421,7 +439,7 @@ func TestQueueNeverSendsTwice(t *testing.T) {
 		client := h.client(t, "SABnzbd", core.DownloadClientSABnzbd)
 		download := h.send(t, client, "A")
 		claim := core.DownloadClaim{ID: download.ID, At: queueStart, Until: queueStart.Add(100 * time.Second)}
-		claimed, claimErr := h.store.ClaimDownload(t.Context(), claim)
+		_, claimed, claimErr := h.store.ClaimDownload(t.Context(), claim)
 		started, startErr := h.store.StartDownload(t.Context(), claim, core.DownloadIntent{ID: download.ID, At: queueStart.Add(time.Second), Until: queueStart.Add(time.Minute)})
 		if err := errors.Join(claimErr, startErr); err != nil || !claimed || !started {
 			t.Fatal(claimed, started, err)
@@ -496,25 +514,26 @@ func TestQueueOutcomes(t *testing.T) {
 		keepsRef       bool
 		fetches, calls int
 	}{
-		"wrong login":            {program: func(p *program) { p.notReady = clientFailure(core.DownloadClientWrongLogin, "") }, phase: core.DownloadWaiting, reason: "wrong_login", keepsRef: true},
-		"no such category":       {program: func(p *program) { p.notReady = clientFailure(core.DownloadClientUnknownCategory, "") }, phase: core.DownloadWaiting, reason: "unknown_category", keepsRef: true},
-		"merges trackers":        {program: func(p *program) { p.refuses = core.DownloadClientMergesTrackers }, phase: core.DownloadWaiting, reason: "merges_trackers", keepsRef: true},
-		"another kind of client": {program: func(p *program) { p.kind = core.DownloadClientQBittorrent }, phase: core.DownloadNotAccepted, reason: "unusable_file", keepsRef: true, fetches: 1},
-		"already there":          {program: func(p *program) { p.answer = clientFailure(core.DownloadClientAlreadyThere, core.DownloadRefused) }, phase: core.DownloadNotAccepted, reason: "already_there", keepsRef: true, fetches: 1, calls: 1},
-		"refused each time":      {program: func(p *program) { p.answer = clientFailure(core.DownloadClientRejected, core.DownloadRefused) }, phase: core.DownloadNotAccepted, reason: "rejected", keepsRef: true, fetches: 3, calls: 3},
-		"an unknown error":       {program: func(p *program) { p.answer = errors.New("what is this") }, phase: core.DownloadUnclear, reason: "internal", keepsRef: true, fetches: 1, calls: 1},
-		"no name that fits":      {program: func(p *program) { p.answer = core.ErrInvalidArgument }, phase: core.DownloadNotAccepted, reason: "unusable_file", keepsRef: true, fetches: 1, calls: 1},
-		"daily limit":            {site: &core.IndexerPauseError{Pause: core.IndexerPauseLimit, Until: queueStart.Add(20 * time.Hour)}, phase: core.DownloadWaiting, reason: "site_daily_limit", keepsRef: true, fetches: 1},
-		"the site is off":        {site: core.ErrIndexerSiteOff, phase: core.DownloadWaiting, reason: "site_off", keepsRef: true, fetches: 5},
-		"the site was removed":   {site: core.ErrNotFound, phase: core.DownloadNotAccepted, reason: "site_removed", fetches: 1},
-		"the site moved":         {site: core.ErrReleaseMoved, phase: core.DownloadNotAccepted, reason: "site_moved", fetches: 1},
-		"the release is gone":    {site: site(core.IndexerGone), phase: core.DownloadNotAccepted, reason: "site_gone", fetches: 1},
-		"a page in place of it":  {site: site(core.IndexerMalformed), phase: core.DownloadNotAccepted, reason: "site_malformed", keepsRef: true, fetches: 3},
-		"a wrong parameter":      {site: site(core.IndexerRejected), phase: core.DownloadNotAccepted, reason: "site_rejected", keepsRef: true, fetches: 3},
-		"too large":              {site: site(core.IndexerTooLarge), phase: core.DownloadNotAccepted, reason: "site_too_large", keepsRef: true, fetches: 1},
-		"a host not allowed":     {site: site(core.IndexerBlocked), phase: core.DownloadNotAccepted, reason: "site_blocked", keepsRef: true, fetches: 1},
-		"the site is away":       {site: site(core.IndexerUnavailable), phase: core.DownloadWaiting, reason: "site_unavailable", keepsRef: true, fetches: 5},
-		"the site is slow":       {site: context.DeadlineExceeded, phase: core.DownloadWaiting, reason: "site_timeout", keepsRef: true, fetches: 5},
+		"wrong login":               {program: func(p *program) { p.notReady = clientFailure(core.DownloadClientWrongLogin, "") }, phase: core.DownloadWaiting, reason: "wrong_login", keepsRef: true},
+		"no such category":          {program: func(p *program) { p.notReady = clientFailure(core.DownloadClientUnknownCategory, "") }, phase: core.DownloadWaiting, reason: "unknown_category", keepsRef: true},
+		"merges trackers":           {program: func(p *program) { p.refuses = core.DownloadClientMergesTrackers }, phase: core.DownloadWaiting, reason: "merges_trackers", keepsRef: true},
+		"another kind of client":    {program: func(p *program) { p.kind = core.DownloadClientQBittorrent }, phase: core.DownloadNotAccepted, reason: "unusable_file", keepsRef: true, fetches: 1},
+		"already there":             {program: func(p *program) { p.answer = clientFailure(core.DownloadClientAlreadyThere, core.DownloadRefused) }, phase: core.DownloadNotAccepted, reason: "already_there", keepsRef: true, fetches: 1, calls: 1},
+		"refused each time":         {program: func(p *program) { p.answer = clientFailure(core.DownloadClientRejected, core.DownloadRefused) }, phase: core.DownloadNotAccepted, reason: "rejected", keepsRef: true, fetches: 3, calls: 3},
+		"an unknown error":          {program: func(p *program) { p.answer = errors.New("what is this") }, phase: core.DownloadUnclear, reason: "internal", keepsRef: true, fetches: 1, calls: 1},
+		"no name that fits":         {program: func(p *program) { p.answer = core.ErrInvalidArgument }, phase: core.DownloadNotAccepted, reason: "unusable_file", keepsRef: true, fetches: 1, calls: 1},
+		"daily limit":               {site: &core.IndexerPauseError{Pause: core.IndexerPauseLimit, Until: queueStart.Add(20 * time.Hour)}, phase: core.DownloadWaiting, reason: "site_daily_limit", keepsRef: true, fetches: 1},
+		"the site is off":           {site: core.ErrIndexerSiteOff, phase: core.DownloadWaiting, reason: "site_off", keepsRef: true, fetches: 5},
+		"the site was removed":      {site: core.ErrNotFound, phase: core.DownloadNotAccepted, reason: "site_removed", fetches: 1},
+		"the site moved":            {site: core.ErrReleaseMoved, phase: core.DownloadNotAccepted, reason: "site_moved", fetches: 1},
+		"the release is gone":       {site: site(core.IndexerGone), phase: core.DownloadNotAccepted, reason: "site_gone", fetches: 1},
+		"a page in place of it":     {site: site(core.IndexerMalformed), phase: core.DownloadNotAccepted, reason: "site_malformed", keepsRef: true, fetches: 3},
+		"a wrong parameter":         {site: site(core.IndexerRejected), phase: core.DownloadNotAccepted, reason: "site_rejected", keepsRef: true, fetches: 3},
+		"too large":                 {site: site(core.IndexerTooLarge), phase: core.DownloadNotAccepted, reason: "site_too_large", keepsRef: true, fetches: 1},
+		"a host not allowed":        {site: site(core.IndexerBlocked), phase: core.DownloadNotAccepted, reason: "site_blocked", keepsRef: true, fetches: 1},
+		"the site is away":          {site: site(core.IndexerUnavailable), phase: core.DownloadWaiting, reason: "site_unavailable", keepsRef: true, fetches: 5},
+		"somebody changed the site": {site: core.ErrIndexerSiteChanged, phase: core.DownloadWaiting, reason: "site_changed", keepsRef: true, fetches: 5},
+		"the site is slow":          {site: context.DeadlineExceeded, phase: core.DownloadWaiting, reason: "site_timeout", keepsRef: true, fetches: 5},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -684,5 +703,192 @@ func TestQueueReadsTheJobsOfAClient(t *testing.T) {
 	h.pass(t, 10*time.Second)
 	if got := h.assert(t, "both failed", again, core.DownloadFollowing, ""); got.JobID != "2" || got.Look.State != core.DownloadFailed {
 		t.Errorf("Bloom follows the job %s %+v", got.JobID, got.Look)
+	}
+}
+
+// Process 1 has two downloads on its list. While it is busy with the first one, process 2
+// sends the second one and gets a refusal. Process 1 must not forget that.
+func TestQueueCountsTheTriesOfAllProcesses(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	client, second := h.client(t, "SABnzbd", core.DownloadClientSABnzbd), h.process(t)
+	client.answer = clientFailure(core.DownloadClientRejected, core.DownloadRefused)
+	h.send(t, client, "A")
+	other := h.send(t, client, "B")
+	var once atomic.Bool
+	client.during = func() {
+		if !once.CompareAndSwap(false, true) {
+			return
+		}
+		if err := second.Pass(t.Context()); err != nil {
+			t.Error(err)
+		}
+		second.Wait()
+		h.clock.Advance(70 * time.Second)
+	}
+	h.pass(t, 0)
+	for range 30 {
+		h.pass(t, 30*time.Second)
+	}
+	calls := 0
+	for _, addition := range client.added {
+		if addition.Mark == other.Mark {
+			calls++
+		}
+	}
+	if got := h.assert(t, "at the end", other, core.DownloadNotAccepted, "rejected"); calls != 3 || got.Tries != 3 {
+		t.Errorf("the client got it %d times, and %d tries are stored, want 3", calls, got.Tries)
+	}
+}
+
+// Many downloads wait for a client that answers slowly. Another client gets its one at once.
+func TestQueueManyForOneClientHoldNoOther(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	slow, fast := h.client(t, "Slow", core.DownloadClientSABnzbd), h.client(t, "Fast", core.DownloadClientSABnzbd)
+	answer := make(chan struct{})
+	slow.during = func() { <-answer }
+	for index := range 120 {
+		h.send(t, slow, "A "+strconv.Itoa(index))
+	}
+	h.clock.Advance(time.Second)
+	quick := h.send(t, fast, "B")
+	if err := h.queue.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); fast.accepted() == 0 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if fast.accepted() != 1 {
+		t.Errorf("the fast client has %d jobs while the slow one has 120 to get", fast.accepted())
+	}
+	slow.set(func(p *program) { p.notReady = clientFailure(core.DownloadClientUnreachable, "") })
+	close(answer)
+	h.queue.Wait()
+	h.assert(t, "the fast one", quick, core.DownloadFollowing, "")
+	if slow.checks != 1 {
+		t.Errorf("a client that is away was asked %d times in one pass", slow.checks)
+	}
+}
+
+// DL-4: only finished downloads are left, so Bloom looks every 5 minutes. A new one shows
+// its state soon all the same.
+func TestQueueLooksSoonAfterASend(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	client := h.client(t, "SABnzbd", core.DownloadClientSABnzbd)
+	h.send(t, client, "old")
+	h.pass(t, 0)
+	client.set(func(p *program) { p.jobs[0].State = core.DownloadFinished })
+	h.pass(t, 10*time.Second)
+	h.pass(t, 10*time.Second) // The next look is in 5 minutes now.
+	added := h.send(t, client, "new")
+	h.pass(t, 2*time.Second)
+	h.pass(t, 2*time.Second)
+	if got := h.assert(t, "4 seconds after the click", added, core.DownloadFollowing, ""); got.Look.State != core.DownloadDownloading {
+		t.Errorf("the state is %q", got.Look.State)
+	}
+}
+
+// busyStore is a database that other work keeps busy, from the first look on.
+type busyStore struct {
+	db.DownloadStore
+
+	writing chan struct{}
+	writes  atomic.Int32
+}
+
+func (b *busyStore) RecordDownloadJob(ctx context.Context, _ string, _ core.DownloadMark, _ string, _ core.DownloadLook) error {
+	if b.writes.Add(1) == 1 {
+		close(b.writing)
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// Somebody stops Bloom during a look at a large history, while the database is busy. The
+// looks end at once: the next start reads them again.
+func TestQueueStopsDuringALook(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	client := h.client(t, "SABnzbd", core.DownloadClientSABnzbd)
+	h.send(t, client, "A")
+	h.pass(t, 0)
+	client.set(func(p *program) {
+		for range 200 {
+			mark, err := core.NewDownloadMark()
+			if err != nil {
+				t.Error(err)
+			}
+			p.jobs = append(p.jobs, core.DownloadJob{ID: "other", Mark: mark, State: core.DownloadFinished})
+		}
+	})
+	h.clock.Advance(time.Minute)
+	var logs lockedBuffer
+	busy := &busyStore{DownloadStore: h.store, writing: make(chan struct{})}
+	service, err := queue.NewService(queue.Dependencies{Store: busy, Clients: h, Files: h.site, Clock: h.clock, Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	if err := service.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-busy.writing
+	stop()
+	service.Wait()
+	if writes := busy.writes.Load(); writes != 1 {
+		t.Errorf("Bloom began %d writes, want no other one after the stop", writes)
+	}
+	if text := logs.String(); strings.Contains(text, "download_id") {
+		t.Errorf("the log calls something else a download: %s", text)
+	}
+}
+
+// A file can have 100 MiB. So Bloom has one at a time, from before the fetch until the client
+// has answered, also with three clients. The looks at other clients do not wait for it.
+func TestQueueHasOneFileAtATime(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	watched := h.client(t, "Watched", core.DownloadClientSABnzbd)
+	h.send(t, watched, "running")
+	h.pass(t, 0)
+	h.clock.Advance(time.Minute)
+	var files, most atomic.Int32
+	h.site.fetched = func() { most.Store(max(most.Load(), files.Add(1))) }
+	adding, answer := make(chan struct{}, 3), make(chan struct{})
+	clients := make([]*program, 3)
+	for index := range clients {
+		clients[index] = h.client(t, "Client "+strconv.Itoa(index), core.DownloadClientSABnzbd)
+		clients[index].atAdd = func() {
+			adding <- struct{}{}
+			<-answer
+			files.Add(-1)
+		}
+		h.send(t, clients[index], "A")
+	}
+	before := watched.questions()
+	if err := h.queue.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-adding
+	for deadline := time.Now().Add(20 * time.Second); watched.questions() == before && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if watched.questions() == before {
+		t.Error("a look waits for the file of another client")
+	}
+	close(answer)
+	h.queue.Wait()
+	for range 3 {
+		h.pass(t, 30*time.Second)
+	}
+	for _, client := range clients {
+		if client.accepted() != 1 {
+			t.Errorf("a client has %d jobs", client.accepted())
+		}
+	}
+	if most.Load() != 1 {
+		t.Errorf("%d files were in memory at once", most.Load())
 	}
 }

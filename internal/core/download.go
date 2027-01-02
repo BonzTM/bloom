@@ -198,15 +198,20 @@ type DownloadOutcome struct {
 	At         time.Time
 }
 
+// DueDownload is a download that waits for its next try.
+type DueDownload struct{ ID, ClientID string }
+
 // DownloadTurns gives each waiting download to one process at a time.
 type DownloadTurns interface {
 	// SettleDownloads makes uncertain what nobody may send: a call whose time is over, and
 	// what was not sent in a backup that was restored.
 	SettleDownloads(ctx context.Context, at time.Time) (int, error)
-	// DueDownloads lists those that wait for their next try, the oldest first.
-	DueDownloads(ctx context.Context, at time.Time, limit int) ([]Download, error)
-	// ClaimDownload returns false when somebody else has the turn, or it waits no more.
-	ClaimDownload(ctx context.Context, claim DownloadClaim) (bool, error)
+	// DueDownloads lists up to forEachClient of them for each client, the oldest first.
+	DueDownloads(ctx context.Context, at time.Time, forEachClient int) ([]DueDownload, error)
+	// ClaimDownload returns the download as it is now. What the caller knew before can be old,
+	// because another process can have had a turn since. It returns false when somebody else
+	// has the turn, or it waits no more.
+	ClaimDownload(ctx context.Context, claim DownloadClaim) (Download, bool, error)
 }
 
 // DownloadSends keeps the intent and the result of each call.
@@ -217,7 +222,8 @@ type DownloadSends interface {
 	// EndDownloadTurn ends a turn without a call: waiting again, or failed.
 	EndDownloadTurn(ctx context.Context, claim DownloadClaim, outcome DownloadOutcome) error
 	// EndDownloadSend stores the result of the call. A job that was seen meanwhile, and a
-	// decision of a person, stay as they are.
+	// decision of a person, stay as they are. When the client can have the job, its next look
+	// is due at once.
 	EndDownloadSend(ctx context.Context, intent DownloadIntent, outcome DownloadOutcome) error
 }
 

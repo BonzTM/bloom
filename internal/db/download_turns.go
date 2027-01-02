@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	maxDueDownloads = 100
+	maxDueForEachClient = 100
 	// unrealWait is longer than every turn, and than the pause between two looks. A record that
 	// waits longer was made while the clock was ahead, such as before a restore on another host.
 	unrealWait = 15 * time.Minute
@@ -35,35 +35,44 @@ func (s *downloads) SettleDownloads(ctx context.Context, at time.Time) (int, err
 	return int(interrupted + restored), wrapDB("settle downloads", errors.Join(interruptedErr, restoredErr))
 }
 
-func (s *downloads) DueDownloads(ctx context.Context, at time.Time, limit int) ([]core.Download, error) {
+func (s *downloads) DueDownloads(ctx context.Context, at time.Time, forEachClient int) ([]core.DueDownload, error) {
 	const operation = "list due downloads"
-	if limit < 1 || limit > maxDueDownloads {
+	if forEachClient < 1 || forEachClient > maxDueForEachClient {
 		return nil, core.ErrInvalidArgument
 	}
+	at, unreal := core.NormalizeTime(at), core.NormalizeTime(at.Add(unrealWait))
+	var due []core.DueDownload
 	if s.postgres != nil {
-		rows, err := s.postgres.DueDownloads(ctx, postgres.DueDownloadsParams{DueAt: core.NormalizeTime(at), UnrealAt: core.NormalizeTime(at.Add(unrealWait)), PageSize: int32(limit)})
-		return downloadsOf(operation, rows, err, func(row postgres.DueDownloadsRow) (postgres.GetDownloadRow, error) {
-			return postgres.GetDownloadRow(row), nil
-		})
+		rows, err := s.postgres.DueDownloads(ctx, postgres.DueDownloadsParams{DueAt: at, UnrealAt: unreal, ForEachClient: int32(forEachClient)})
+		for _, row := range rows {
+			due = append(due, core.DueDownload(row))
+		}
+		return due, wrapDB(operation, err)
 	}
-	rows, err := s.sqlite.DueDownloads(ctx, sqlite.DueDownloadsParams{DueAt: formatSQLiteTime(at), UnrealAt: formatSQLiteTime(at.Add(unrealWait)), PageSize: int64(limit)})
-	return downloadsOf(operation, rows, err, func(row sqlite.DueDownloadsRow) (postgres.GetDownloadRow, error) {
-		return sqliteDownloadRow(sqlite.GetDownloadRow(row))
-	})
+	rows, err := s.sqlite.DueDownloads(ctx, sqlite.DueDownloadsParams{DueAt: formatSQLiteTime(at), UnrealAt: formatSQLiteTime(unreal), ForEachClient: int64(forEachClient)})
+	for _, row := range rows {
+		due = append(due, core.DueDownload(row))
+	}
+	return due, wrapDB(operation, err)
 }
 
-func (s *downloads) ClaimDownload(ctx context.Context, claim core.DownloadClaim) (bool, error) {
-	at, until := core.NormalizeTime(claim.At), core.NormalizeTime(claim.Until)
+func (s *downloads) ClaimDownload(ctx context.Context, claim core.DownloadClaim) (core.Download, bool, error) {
+	at, until, unreal := core.NormalizeTime(claim.At), core.NormalizeTime(claim.Until), core.NormalizeTime(claim.At.Add(unrealWait))
 	var rows int64
 	var err error
 	if s.postgres != nil {
-		rows, err = s.postgres.ClaimDownload(ctx, postgres.ClaimDownloadParams{ID: claim.ID, ClaimedAt: at, UntilAt: until, UnrealAt: at.Add(unrealWait)})
+		rows, err = s.postgres.ClaimDownload(ctx, postgres.ClaimDownloadParams{ID: claim.ID, ClaimedAt: at, UntilAt: until, UnrealAt: unreal})
 	} else {
 		rows, err = s.sqlite.ClaimDownload(ctx, sqlite.ClaimDownloadParams{
-			ID: claim.ID, ClaimedAt: formatSQLiteTime(at), UntilAt: formatSQLiteTime(until), UnrealAt: formatSQLiteTime(at.Add(unrealWait)),
+			ID: claim.ID, ClaimedAt: formatSQLiteTime(at), UntilAt: formatSQLiteTime(until), UnrealAt: formatSQLiteTime(unreal),
 		})
 	}
-	return rows == 1, wrapDB("claim download", err)
+	if err != nil || rows == 0 {
+		return core.Download{}, false, wrapDB("claim download", err)
+	}
+	// Nobody else changes its turn now, and the intent asks for the claim again.
+	download, err := s.GetDownload(ctx, claim.ID)
+	return download, err == nil, err
 }
 
 func (s *downloads) StartDownload(ctx context.Context, claim core.DownloadClaim, intent core.DownloadIntent) (bool, error) {
@@ -130,7 +139,19 @@ func (s *downloads) EndDownloadSend(ctx context.Context, intent core.DownloadInt
 			NextTryAt: formatSQLiteTime(next), JobID: outcome.JobID, EndedAt: formatSQLiteTime(at), KeepIntent: boolToInt64(canHaveJob), KeepRef: boolToInt64(keepsRef(outcome)),
 		})
 	}
+	if err == nil && canHaveJob {
+		err = s.hurryLook(ctx, intent.ID, at)
+	}
 	return wrapDB(operation, err)
+}
+
+// hurryLook is a statement of its own. In one transaction, it would lock the download before
+// its client, and the creation of a download locks them the other way round.
+func (s *downloads) hurryLook(ctx context.Context, downloadID string, at time.Time) error {
+	if s.postgres != nil {
+		return s.postgres.HurryDownloadClientLook(ctx, postgres.HurryDownloadClientLookParams{DownloadID: downloadID, At: at})
+	}
+	return s.sqlite.HurryDownloadClientLook(ctx, sqlite.HurryDownloadClientLookParams{DownloadID: downloadID, At: formatSQLiteTime(at)})
 }
 
 func (s *downloads) FollowedClients(ctx context.Context, givenUpAfter time.Time) ([]core.FollowedClient, error) {

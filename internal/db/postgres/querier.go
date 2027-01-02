@@ -237,6 +237,7 @@ type Querier interface {
 	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
 	DismissInviteProvisioningFailure(ctx context.Context, arg DismissInviteProvisioningFailureParams) (int64, error)
 	DropEmailConfirmation(ctx context.Context, arg DropEmailConfirmationParams) error
+	// Some for each client, so that many for one of them hide no other one.
 	DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]DueDownloadsRow, error)
 	DueIndexerSites(ctx context.Context, arg DueIndexerSitesParams) ([]string, error)
 	// A late result still counts for an uncertain download, because nobody else sends it.
@@ -361,6 +362,8 @@ type Querier interface {
 	HoldBackupSchedule(ctx context.Context, leaseToken string) (int64, error)
 	HoldsMediaUserExpiry(ctx context.Context, arg HoldsMediaUserExpiryParams) (bool, error)
 	HoldsNotificationMessage(ctx context.Context, arg HoldsNotificationMessageParams) (bool, error)
+	// The client has something new, so nobody waits for the next look.
+	HurryDownloadClientLook(ctx context.Context, arg HurryDownloadClientLookParams) error
 	IncrementInviteUse(ctx context.Context, arg IncrementInviteUseParams) (int64, error)
 	InsertImportUploadChunk(ctx context.Context, arg InsertImportUploadChunkParams) error
 	InsertImportedWatch(ctx context.Context, arg InsertImportedWatchParams) (int64, error)

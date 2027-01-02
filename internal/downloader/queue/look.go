@@ -32,19 +32,32 @@ func (s *Service) look(ctx context.Context, client core.FollowedClient) {
 		s.Logger.DebugContext(ctx, "a download client did not answer", "client_id", client.ID, "error", err)
 		return
 	}
+	if err := s.storeLook(ctx, client.ID, core.DownloadLook{Number: number, At: at}, jobs); err != nil && ctx.Err() == nil {
+		s.Logger.WarnContext(ctx, "the jobs of a download client could not be stored", "client_id", client.ID, "error", err)
+	}
+}
+
+// storeLook ends at the first failure and with ctx, because the next look reads the same jobs
+// again. A client can have thousands of them in its history.
+func (s *Service) storeLook(ctx context.Context, clientID string, now core.DownloadLook, jobs core.DownloadJobs) error {
+	store := func(mark core.DownloadMark, jobID string, look core.DownloadLook) error {
+		limited, cancel := context.WithTimeout(ctx, storeLimit)
+		defer cancel()
+		look.Number, look.At = now.Number, now.At
+		return s.Store.RecordDownloadJob(limited, clientID, mark, jobID, look)
+	}
 	for _, job := range oneForEachMark(jobs.Jobs) {
-		look := lookOf(job)
-		look.Number, look.At = number, at
-		s.stored(ctx, "look", string(job.Mark), func(ctx context.Context) error {
-			return s.Store.RecordDownloadJob(ctx, client.ID, job.Mark, job.ID, look)
-		})
+		if err := store(job.Mark, job.ID, lookOf(job)); err != nil {
+			return err
+		}
 	}
 	for _, skipped := range jobs.Skipped {
-		s.Logger.WarnContext(ctx, "a job could not be read", "client_id", client.ID, "reason", skipped.Reason)
-		s.stored(ctx, "look", string(skipped.Mark), func(ctx context.Context) error {
-			return s.Store.RecordDownloadJob(ctx, client.ID, skipped.Mark, "", core.DownloadLook{Number: number, At: at, Skipped: skipped.Reason})
-		})
+		s.Logger.WarnContext(ctx, "a job could not be read", "client_id", clientID, "reason", skipped.Reason)
+		if err := store(skipped.Mark, "", core.DownloadLook{Skipped: skipped.Reason}); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func (s *Service) jobs(ctx context.Context, clientID string) (core.DownloadJobs, error) {

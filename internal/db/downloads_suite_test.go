@@ -40,6 +40,7 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download is made once by two clicks":             testDownloadTwoClicks,
 		"download that ended lets another one in":         testDownloadAfterAnEnd,
 		"download is sent by one process":                 testDownloadClaims,
+		"downloads are due for each client":               testDownloadsDueForEachClient,
 		"download goes on after its client was repaired":  testDownloadWoken,
 		"download waits, fails, and keeps its reference":  testDownloadTurns,
 		"download with each result of a send":             testDownloadSends,
@@ -107,7 +108,7 @@ func (s *downloadSuite) get(t *testing.T, id string) core.Download {
 func (s *downloadSuite) claim(t *testing.T, id string, after time.Duration) core.DownloadClaim {
 	t.Helper()
 	claim := core.DownloadClaim{ID: id, At: siteStart.Add(after), Until: siteStart.Add(after + time.Minute)}
-	if claimed, err := s.store.ClaimDownload(t.Context(), claim); err != nil || !claimed {
+	if _, claimed, err := s.store.ClaimDownload(t.Context(), claim); err != nil || !claimed {
 		t.Fatalf("ClaimDownload = %t, %v", claimed, err)
 	}
 	return claim
@@ -298,7 +299,7 @@ func testDownloadClaims(t *testing.T, s *downloadSuite) {
 	var processes sync.WaitGroup
 	for range cap(won) {
 		processes.Go(func() {
-			claimed, err := s.store.ClaimDownload(t.Context(), claim)
+			_, claimed, err := s.store.ClaimDownload(t.Context(), claim)
 			if err != nil {
 				t.Errorf("ClaimDownload: %v", err)
 			}
@@ -346,7 +347,7 @@ func testDownloadTurns(t *testing.T, s *downloadSuite) {
 	if got.Reason != "unreachable" || got.Tries != 1 || !got.NextTryAt.Equal(next) || !got.IntentAt.IsZero() {
 		t.Errorf("it waits with %+v", got)
 	}
-	if early, err := s.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: download.ID, At: next.Add(-time.Second), Until: next}); err != nil || early {
+	if _, early, err := s.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: download.ID, At: next.Add(-time.Second), Until: next}); err != nil || early {
 		t.Errorf("a turn before the next try: %t, %v", early, err)
 	}
 	end(claim, core.DownloadOutcome{Phase: core.DownloadNotAccepted}) // The turn is over already.
@@ -356,6 +357,61 @@ func testDownloadTurns(t *testing.T, s *downloadSuite) {
 	gone := s.create(t, "gone")
 	end(s.claim(t, gone.ID, time.Second), core.DownloadOutcome{Phase: core.DownloadNotAccepted, Reason: "site_removed", RefUseless: true})
 	s.assertPhase(t, "a site that was removed", gone.ID, core.DownloadNotAccepted, false)
+}
+
+// Many downloads for one client hide none of another one. A turn begins with what the turn of
+// another process left, and the client is asked at once after a send.
+func testDownloadsDueForEachClient(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	second := newDownloadClient(t, "Second")
+	createDownloadClient(t, s.clients, second)
+	first := s.create(t, "1")
+	s.create(t, "2")
+	s.create(t, "3")
+	later := s.newDownload(t, "4", siteStart.Add(time.Second))
+	later.ClientID = second.ID
+	if _, _, err := s.store.CreateDownload(t.Context(), later); err != nil {
+		t.Fatal(err)
+	}
+	due, dueErr := s.store.DueDownloads(t.Context(), siteStart.Add(time.Minute), 2)
+	if dueErr != nil || len(due) != 3 || due[2] != (core.DueDownload{ID: later.ID, ClientID: second.ID}) {
+		t.Errorf("two for each client are due: %+v, %v", due, dueErr)
+	}
+	if _, err := s.store.DueDownloads(t.Context(), siteStart, 101); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Errorf("101 for each client: %v", err)
+	}
+	claim := s.claim(t, first.ID, 0)
+	waits := core.DownloadOutcome{Phase: core.DownloadWaiting, Reason: "rejected", Tries: 2, NextTryAt: siteStart, At: siteStart}
+	if err := s.store.EndDownloadTurn(t.Context(), claim, waits); err != nil {
+		t.Fatal(err)
+	}
+	now, claimed, err := s.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: first.ID, At: siteStart, Until: siteStart.Add(time.Minute)})
+	if err != nil || !claimed || now.Tries != 2 || now.Reason != "rejected" {
+		t.Errorf("the next turn begins with %+v, %t, %v", now, claimed, err)
+	}
+	look := func(after time.Duration) int64 {
+		t.Helper()
+		number, err := s.store.ClaimClientLook(t.Context(), s.client.ID, siteStart.Add(after), siteStart.Add(after+5*time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return number
+	}
+	look(time.Minute)
+	intent := core.DownloadIntent{ID: first.ID, At: siteStart.Add(time.Second), Until: siteStart.Add(time.Minute)}
+	if started, err := s.store.StartDownload(t.Context(), core.DownloadClaim{ID: first.ID, Until: siteStart.Add(time.Minute)}, intent); err != nil || !started {
+		t.Fatal(started, err)
+	}
+	if number := look(2 * time.Minute); number != 0 {
+		t.Errorf("look %d came before the time", number)
+	}
+	sent := core.DownloadOutcome{Phase: core.DownloadFollowing, JobID: "job", At: siteStart.Add(2 * time.Minute)}
+	if err := s.store.EndDownloadSend(t.Context(), intent, sent); err != nil {
+		t.Fatal(err)
+	}
+	if number := look(2 * time.Minute); number != 2 {
+		t.Errorf("the look after a send is %d", number)
+	}
 }
 
 // Somebody tests or changes a client, and what waited for it goes on at once.
@@ -441,7 +497,7 @@ func testInterruptedDownload(t *testing.T, s *downloadSuite) {
 	if due, err := s.store.DueDownloads(t.Context(), dayLater, 10); err != nil || len(due) != 0 {
 		t.Errorf("a day later, %d are due, %v", len(due), err)
 	}
-	if claimed, err := s.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: killed.ID, At: dayLater, Until: dayLater.Add(time.Minute)}); err != nil || claimed {
+	if _, claimed, err := s.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: killed.ID, At: dayLater, Until: dayLater.Add(time.Minute)}); err != nil || claimed {
 		t.Errorf("a turn with an uncertain download: %t, %v", claimed, err)
 	}
 	// The process was only slow, and its answer came. It counts, but not against a person.
@@ -480,7 +536,7 @@ func testRestoredDownload(t *testing.T, s *downloadSuite) {
 		}
 		at := clock.Add(time.Minute)
 		// A process asks for its turn before anybody settled the restored one.
-		if claimed, err := s.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: before.ID, At: siteStart.Add(time.Hour), Until: siteStart.Add(2 * time.Hour)}); err != nil || claimed {
+		if _, claimed, err := s.store.ClaimDownload(t.Context(), core.DownloadClaim{ID: before.ID, At: siteStart.Add(time.Hour), Until: siteStart.Add(2 * time.Hour)}); err != nil || claimed {
 			t.Errorf("%s: a turn with a restored download: %t, %v", name, claimed, err)
 		}
 		if settled, err := s.store.SettleDownloads(t.Context(), at); err != nil || settled != 2 {
@@ -492,7 +548,7 @@ func testRestoredDownload(t *testing.T, s *downloadSuite) {
 			}
 		}
 		claim := core.DownloadClaim{ID: later.ID, At: at, Until: at.Add(time.Minute)}
-		if claimed, err := s.store.ClaimDownload(t.Context(), claim); err != nil || !claimed {
+		if _, claimed, err := s.store.ClaimDownload(t.Context(), claim); err != nil || !claimed {
 			t.Errorf("%s: the turn with one that was made after the restore: %t, %v", name, claimed, err)
 		}
 		// The next restore is of a backup that has this one, which still waited there.

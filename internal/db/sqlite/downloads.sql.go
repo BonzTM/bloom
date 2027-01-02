@@ -159,59 +159,33 @@ func (q *Queries) CreateDownload(ctx context.Context, arg CreateDownloadParams) 
 }
 
 const dueDownloads = `-- name: DueDownloads :many
-SELECT d.id, d.account_id, d.client_id, d.client_kind, COALESCE(c.name, d.client_name) AS client_name,
-       CAST(CASE WHEN c.id IS NULL THEN 1 ELSE 0 END AS INTEGER) AS client_gone, d.category, d.site_id,
-       d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
-       d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
-       d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at
-FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
-WHERE d.phase = 'waiting' AND d.next_try_at <= ?1 AND (d.claim_until <= ?1 OR d.claim_until > ?2)
-ORDER BY d.next_try_at, d.id
-LIMIT ?3
+WITH ranked AS (
+    SELECT d.id, d.client_id, d.next_try_at,
+           ROW_NUMBER() OVER (PARTITION BY d.client_id ORDER BY d.next_try_at, d.id) AS place
+    FROM downloads AS d
+    WHERE d.phase = 'waiting' AND d.next_try_at <= ?1
+      AND (d.claim_until <= ?1 OR d.claim_until > ?2)
+)
+SELECT id, client_id
+FROM ranked
+WHERE place <= CAST(?3 AS INTEGER)
+ORDER BY next_try_at, id
 `
 
 type DueDownloadsParams struct {
-	DueAt    string
-	UnrealAt string
-	PageSize int64
+	DueAt         string
+	UnrealAt      string
+	ForEachClient int64
 }
 
 type DueDownloadsRow struct {
-	ID          string
-	AccountID   sql.NullString
-	ClientID    string
-	ClientKind  string
-	ClientName  string
-	ClientGone  int64
-	Category    string
-	SiteID      string
-	SiteName    string
-	Protocol    string
-	Fingerprint string
-	ReleaseName string
-	Size        int64
-	Title       string
-	SealedRef   []byte
-	Mark        string
-	Replaces    string
-	Phase       string
-	Reason      string
-	Tries       int64
-	NextTryAt   string
-	IntentAt    sql.NullString
-	HashOne     string
-	HashTwo     string
-	JobID       string
-	JobState    string
-	Look        string
-	LookedAt    sql.NullString
-	LookNumber  int64
-	CreatedAt   string
-	UpdatedAt   string
+	ID       string
+	ClientID string
 }
 
+// Some for each client, so that many for one of them hide no other one.
 func (q *Queries) DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]DueDownloadsRow, error) {
-	rows, err := q.db.QueryContext(ctx, dueDownloads, arg.DueAt, arg.UnrealAt, arg.PageSize)
+	rows, err := q.db.QueryContext(ctx, dueDownloads, arg.DueAt, arg.UnrealAt, arg.ForEachClient)
 	if err != nil {
 		return nil, err
 	}
@@ -219,39 +193,7 @@ func (q *Queries) DueDownloads(ctx context.Context, arg DueDownloadsParams) ([]D
 	items := []DueDownloadsRow{}
 	for rows.Next() {
 		var i DueDownloadsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.AccountID,
-			&i.ClientID,
-			&i.ClientKind,
-			&i.ClientName,
-			&i.ClientGone,
-			&i.Category,
-			&i.SiteID,
-			&i.SiteName,
-			&i.Protocol,
-			&i.Fingerprint,
-			&i.ReleaseName,
-			&i.Size,
-			&i.Title,
-			&i.SealedRef,
-			&i.Mark,
-			&i.Replaces,
-			&i.Phase,
-			&i.Reason,
-			&i.Tries,
-			&i.NextTryAt,
-			&i.IntentAt,
-			&i.HashOne,
-			&i.HashTwo,
-			&i.JobID,
-			&i.JobState,
-			&i.Look,
-			&i.LookedAt,
-			&i.LookNumber,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
+		if err := rows.Scan(&i.ID, &i.ClientID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -572,6 +514,22 @@ func (q *Queries) GiveUpDownload(ctx context.Context, arg GiveUpDownloadParams) 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const hurryDownloadClientLook = `-- name: HurryDownloadClientLook :exec
+UPDATE download_clients SET next_look_at = ?1
+WHERE download_clients.id = (SELECT d.client_id FROM downloads AS d WHERE d.id = ?2) AND next_look_at > ?1
+`
+
+type HurryDownloadClientLookParams struct {
+	At         string
+	DownloadID string
+}
+
+// The client has something new, so nobody waits for the next look.
+func (q *Queries) HurryDownloadClientLook(ctx context.Context, arg HurryDownloadClientLookParams) error {
+	_, err := q.db.ExecContext(ctx, hurryDownloadClientLook, arg.At, arg.DownloadID)
+	return err
 }
 
 const keepNameOfDownloadClient = `-- name: KeepNameOfDownloadClient :exec

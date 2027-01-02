@@ -14,7 +14,9 @@ import (
 
 const (
 	passInterval = 2 * time.Second
-	dueLimit     = 100
+	// dueForEachClient bounds one piece of work, and workLimit how many run side by side.
+	dueForEachClient = 100
+	workLimit        = 32
 	// A person who waits sees a change within 15 seconds (DL-4).
 	openLookInterval = 10 * time.Second
 	// Only ended downloads are left. Somebody can still start one again at the client.
@@ -24,6 +26,8 @@ const (
 	searchAfterGiveUp = 24 * time.Hour
 
 	readyLimit = 30 * time.Second
+	// fileWait is how long one send waits until another one is ready with its file.
+	fileWait   = time.Minute
 	fetchLimit = time.Minute
 	addLimit   = time.Minute
 	lookLimit  = 30 * time.Second
@@ -73,6 +77,8 @@ type Service struct {
 	mu      sync.Mutex
 	// busy has the work of this process, so that a slow client gets no second one.
 	busy map[string]bool
+	// file has room for the one file that this process holds in memory. It can have 100 MiB.
+	file chan struct{}
 }
 
 // NewService validates the dependencies.
@@ -80,7 +86,7 @@ func NewService(deps Dependencies) (*Service, error) {
 	if deps.Store == nil || deps.Clients == nil || deps.Files == nil || deps.Clock == nil || deps.Logger == nil {
 		return nil, errors.New("download queue: a dependency is missing")
 	}
-	return &Service{Dependencies: deps, busy: map[string]bool{}}, nil
+	return &Service{Dependencies: deps, busy: map[string]bool{}, file: make(chan struct{}, 1)}, nil
 }
 
 // Run works until ctx ends, and then waits for the calls that it started.
@@ -110,16 +116,16 @@ func (s *Service) Pass(ctx context.Context) error {
 	if settled > 0 {
 		s.Logger.WarnContext(ctx, "downloads are uncertain", "count", settled)
 	}
-	due, err := s.Store.DueDownloads(ctx, s.now(), dueLimit)
+	due, err := s.Store.DueDownloads(ctx, s.now(), dueForEachClient)
 	if err != nil {
 		return err
 	}
-	waiting := map[string][]core.Download{}
+	waiting := map[string][]string{}
 	for _, download := range due {
-		waiting[download.ClientID] = append(waiting[download.ClientID], download)
+		waiting[download.ClientID] = append(waiting[download.ClientID], download.ID)
 	}
-	for clientID, downloads := range waiting {
-		s.start("send "+clientID, func() { s.sendAll(ctx, downloads) })
+	for clientID, ids := range waiting {
+		s.start("send "+clientID, func() { s.sendAll(ctx, ids) })
 	}
 	followed, err := s.Store.FollowedClients(ctx, s.now().Add(-searchAfterGiveUp))
 	if err != nil {
@@ -134,10 +140,11 @@ func (s *Service) Pass(ctx context.Context) error {
 // Wait returns when everything that Pass started has ended.
 func (s *Service) Wait() { s.running.Wait() }
 
+// start leaves work for the next pass when this process has enough to do.
 func (s *Service) start(name string, work func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.busy[name] {
+	if s.busy[name] || len(s.busy) >= workLimit {
 		return
 	}
 	s.busy[name] = true

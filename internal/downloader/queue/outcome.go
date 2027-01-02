@@ -18,11 +18,13 @@ const (
 	reasonSiteGone      = "site_removed"
 	reasonSiteMoved     = "site_moved"
 	reasonSiteTimeout   = "site_timeout"
+	reasonSiteChanged   = "site_changed"
 	sitePrefix          = "site_"
 )
 
 var (
 	errOtherProtocol = errors.New("the client takes no releases of this protocol")
+	errFileBusy      = errors.New("another send holds its file for a long time")
 	errUnusableFile  = errors.New("the file of the release cannot be used")
 )
 
@@ -31,6 +33,7 @@ const (
 	maxTries     = 3
 	shortestWait = 30 * time.Second
 	longestWait  = 10 * time.Minute
+	fileBusyWait = 5 * time.Second
 )
 
 // siteError is a failure of the site and not of the client.
@@ -45,6 +48,8 @@ func (s *Service) judge(ctx context.Context, download core.Download, err error) 
 	switch {
 	case stoppedByBloom(ctx, err):
 		return s.again(download, "", 0)
+	case errors.Is(err, errFileBusy): // It says nothing about this download, so the reason from before stays.
+		return s.again(download, download.Reason, fileBusyWait)
 	case errors.Is(err, errOtherProtocol):
 		return s.failed(download, reasonOtherProtocol)
 	case errors.Is(err, errUnusableFile):
@@ -90,6 +95,8 @@ func (s *Service) judgeSite(download core.Download, err error) core.DownloadOutc
 		return s.again(download, sitePrefix+string(pause.Pause), pause.Until.Sub(s.now()))
 	case errors.Is(err, core.ErrIndexerSiteOff):
 		return s.later(download, reasonSiteOff)
+	case errors.Is(err, core.ErrIndexerSiteChanged):
+		return s.later(download, reasonSiteChanged)
 	case errors.Is(err, core.ErrNotFound):
 		return s.useless(download, reasonSiteGone)
 	case errors.Is(err, core.ErrReleaseMoved):
