@@ -169,6 +169,18 @@ const (
 	IndexerBlocked IndexerErrorKind = "blocked"
 )
 
+// IsWaitOfSite tells a failure during which the site wants no calls, is away, or is behind a bot
+// check. A newer definition changes nothing about it. The queries of the indexer sites have the
+// same list.
+func IsWaitOfSite(reason string) bool {
+	switch IndexerErrorKind(reason) {
+	case IndexerLimited, IndexerUnavailable, IndexerTimeout, IndexerNeedsHelper:
+		return true
+	default:
+		return false
+	}
+}
+
 // IndexerError is safe to log and to show. It has no text from the site, because a
 // site can repeat the key in it.
 type IndexerError struct {

@@ -157,7 +157,7 @@ func waits(row core.IndexerSiteRecord, now time.Time) bool {
 }
 
 func wantsToWait(row core.IndexerSiteRecord) bool {
-	return slices.Contains([]string{"limited", "unavailable", "timeout"}, row.Failure.Reason)
+	return core.IsWaitOfSite(row.Failure.Reason)
 }
 
 func (s *memoryStore) RecordIndexerFailure(_ context.Context, id string, connection int64, failure core.IndexerFailure) error {

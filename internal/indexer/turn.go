@@ -160,7 +160,7 @@ func (s *Service) whyNoTurn(ctx context.Context, claim core.IndexerCallClaim, si
 	if err != nil {
 		return err
 	}
-	if claim.IsTry && isAskedFor(stored.Failure) {
+	if claim.IsTry && stored.Failure != nil && core.IsWaitOfSite(stored.Failure.Reason) {
 		claim.WaitsUntil = claim.At
 	}
 	return whyNot(stored.IndexerSite, site, claim.WaitsUntil)

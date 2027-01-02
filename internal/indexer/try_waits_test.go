@@ -76,7 +76,7 @@ func TestWhichFailureASwapEnds(t *testing.T) {
 			t.Errorf("after a refused key of the old copy the site has %+v with %+v", row.Failure, row.Definition)
 		}
 	})
-	for _, reason := range []string{"limited", "unavailable", "timeout"} {
+	for _, reason := range []string{"limited", "unavailable", "timeout", "needs_helper"} {
 		synctest.Test(t, func(t *testing.T) {
 			h := newHarness(t)
 			site := h.brokenSite(t)

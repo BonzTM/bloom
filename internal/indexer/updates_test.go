@@ -110,6 +110,7 @@ func TestATryLeavesTheHealthAlone(t *testing.T) {
 	}{
 		"a refused login":   {refusal(core.IndexerUnauthorized), core.DefinitionBroken, "unauthorized", 1},
 		"no answer in time": {refusal(core.IndexerTimeout), core.DefinitionWaiting, "timeout", 3}, // at 0, 1, and 6 minutes
+		"a bot check":       {refusal(core.IndexerNeedsHelper), core.DefinitionWaiting, "needs_helper", 3},
 		"another host":      {&core.IndexerError{Operation: "login", Kind: core.IndexerBlocked, Reason: "host_not_allowed", Host: "new.test"}, core.DefinitionBroken, "host_not_allowed", 1},
 	} {
 		for _, failure := range []*core.IndexerFailure{nil, {Count: 2, Since: time.Now(), Reason: "limited", NeedsSearch: true}} {
