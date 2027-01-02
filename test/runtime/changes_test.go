@@ -177,10 +177,11 @@ func downloadChanges(after records.Snapshot) []records.Expected {
 		},
 		{
 			Table: "downloads", What: records.Changed, Reason: "its job is still there",
-			Columns: []string{"look", "looked_at", "look_number"},
+			Columns: []string{"look", "looked_at", "look_number", "idle_ms"}, // Nothing comes from a stand-in.
 			Only: func(before, after records.Row) bool {
 				return text(before["phase"]) == "following" && text(after["phase"]) == "following" &&
-					after["job_id"] == before["job_id"] && number(after["look_number"]) > number(before["look_number"])
+					after["job_id"] == before["job_id"] && number(after["look_number"]) > number(before["look_number"]) &&
+					number(after["idle_ms"]) >= number(before["idle_ms"])
 			},
 		},
 	}
