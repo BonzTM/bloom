@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -106,8 +107,9 @@ func newClient(t *testing.T, w *world, text string, change func(*Config)) *Clien
 		t.Fatal(err)
 	}
 	config := Config{
-		Site:   definition.Site{Definition: d, Address: "http://site.test", Settings: map[string]string{"apikey": siteKey}},
-		Reader: definition.NewReader(), Clock: testutil.NewFakeClock(testNow), Resolver: w, Dialer: w,
+		CallGap: core.IndexerCallGap,
+		Site:    definition.Site{Definition: d, Address: "http://site.test", Settings: map[string]string{"apikey": siteKey}},
+		Reader:  definition.NewReader(), Clock: testutil.NewFakeClock(testNow), Resolver: w, Dialer: w,
 	}
 	if change != nil {
 		change(&config)
@@ -165,6 +167,48 @@ func TestSD3SearchAndFetch(t *testing.T) {
 	want := "GET site.test/api/search?q=a+film Bearer " + siteKey + "\nGET site.test/dl/7 Bearer " + siteKey
 	if got := strings.Join(w.took(), "\n"); got != want {
 		t.Errorf("calls\n%s\nwant\n%s", got, want)
+	}
+}
+
+// The light check after a quiet time. Most definitions say how to ask whether the login is
+// right, and that costs the site less than a search.
+func TestLightRequestOfASite(t *testing.T) {
+	t.Parallel()
+	own := strings.Replace(source, "  path: api\n  method: get\n", "  path: api/me\n  method: get\n  inputs: {per_page: 1}\n  headers: {X-Own: [\"1\"]}\n", 1)
+	before, _, _ := strings.Cut(source, "login:")
+	_, after, _ := strings.Cut(source, "search:\n  paths:")
+	none := before + "search:\n  paths:" + after
+	for name, test := range map[string]struct {
+		text   string
+		answer http.HandlerFunc
+		call   string
+		want   core.IndexerErrorKind
+	}{
+		"the request for the login":          {own, status(http.StatusOK, `{"user":"me"}`), "GET site.test/api/me?per_page=1", ""},
+		"a wrong key":                        {own, status(http.StatusOK, `{"error":"Invalid key"}`), "GET site.test/api/me?per_page=1", core.IndexerUnauthorized},
+		"a wrong key with its status":        {own, status(http.StatusUnauthorized, ""), "GET site.test/api/me?per_page=1", core.IndexerUnauthorized},
+		"a site that is away":                {own, status(http.StatusBadGateway, ""), "GET site.test/api/me?per_page=1", core.IndexerUnavailable},
+		"a site without a login":             {none, status(http.StatusOK, `{"data":[]}`), "GET site.test/api/search ", ""},
+		"a site without a login, and a page": {none, status(http.StatusOK, "<html>We moved</html>"), "GET site.test/api/search ", core.IndexerMalformed},
+	} {
+		w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/me" && r.Header.Get("X-Own") != "1" {
+				t.Errorf("%s: the headers of the login are %v", name, r.Header)
+			}
+			test.answer(writer, r)
+		})
+		offered, err := newClient(t, w, test.text, nil).Capabilities(t.Context())
+		failed, _ := errors.AsType[*core.IndexerError](err)
+		if (err != nil) != (test.want != "") || failed != nil && failed.Kind != test.want {
+			t.Errorf("%s: %v, want %q", name, err, test.want)
+		}
+		if err == nil && (len(offered.Modes) != 1 || !slices.Equal(offered.Categories, []int{2000})) {
+			t.Errorf("%s: the site offers %+v", name, offered)
+		}
+		calls := w.took()
+		if len(calls) != 1 || !strings.HasPrefix(calls[0], test.call) || !strings.Contains(calls[0], siteKey) {
+			t.Errorf("%s: %q, want one call %s with the key", name, calls, test.call)
+		}
 	}
 }
 
@@ -536,7 +580,7 @@ func TestSitesThatAreNotSupportedYet(t *testing.T) {
 			t.Errorf("%s: %v", want, err)
 			continue
 		}
-		_, err = New(Config{Site: definition.Site{Definition: d, Address: "http://site.test"}, Reader: definition.NewReader(), Clock: testutil.NewFakeClock(testNow)})
+		_, err = New(Config{Site: definition.Site{Definition: d, Address: "http://site.test"}, Reader: definition.NewReader(), Clock: testutil.NewFakeClock(testNow), CallGap: core.IndexerCallGap})
 		if !errors.Is(err, ErrNotSupported) || !strings.Contains(err.Error(), want) {
 			t.Errorf("%v, want %s", err, want)
 		}

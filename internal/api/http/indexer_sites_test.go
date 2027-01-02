@@ -12,6 +12,7 @@ import (
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer"
+	"github.com/BonzTM/bloom/internal/indexer/sets"
 	"github.com/BonzTM/bloom/internal/telemetry"
 )
 
@@ -30,6 +31,9 @@ type fakeIndexerSites struct {
 	err      error
 	calls    []string
 	pages    int
+	// definition makes it a site without an API.
+	definition *core.IndexerSiteDefinition
+	form       sets.SiteForm
 }
 
 func (f *fakeIndexerSites) site() core.IndexerSite {
@@ -37,7 +41,7 @@ func (f *fakeIndexerSites) site() core.IndexerSite {
 	at := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 	return core.IndexerSite{
 		ID: strings.TrimPrefix(indexerSitePath, indexerSitesPath+"/"), Protocol: core.IndexerNewznab, Name: "Site", Address: "https://site.test/api",
-		HasAPIKey: true, SearchesPerDay: &limit, Revision: 1, CreatedAt: at, UpdatedAt: at,
+		HasAPIKey: true, Definition: f.definition, SearchesPerDay: &limit, Revision: 1, CreatedAt: at, UpdatedAt: at,
 		Capabilities: core.IndexerCapabilities{Categories: []int{2000, 2040, 5000}},
 		Failure:      &core.IndexerFailure{Count: 2, Reason: "host_not_allowed", Host: "files.test", Since: at, WaitUntil: at.Add(5 * time.Minute)},
 	}
@@ -85,6 +89,11 @@ func (f *fakeIndexerSites) Switch(_ context.Context, _ string, on bool) (core.In
 	site, err := f.answer("switch")
 	site.Off = !on
 	return site, err
+}
+
+func (f *fakeIndexerSites) Form(context.Context, string) (sets.SiteForm, error) {
+	f.calls = append(f.calls, "form")
+	return f.form, f.err
 }
 
 // newIndexerHarness has the routes of a module that is on.

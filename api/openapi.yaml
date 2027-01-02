@@ -1562,6 +1562,8 @@ paths:
         only a search shows whether the key is right and which protocol the site speaks.
         A site that does not pass is not saved: `422` with `indexer_check_failed`, a `reason`, and
         for a refused address its `host`. The check takes up to 30 seconds.
+        When the definition is not the one of the form that you read, the answer is `409` with
+        `indexer_definition_changed`, and Bloom neither calls nor saves the site. Read the form again.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateIndexerSiteRequest" } } } }
       responses:
@@ -1582,7 +1584,9 @@ paths:
       summary: Replace the settings of a site.
       description: |
         Requires `admin.settings`. Bloom calls the site only when the protocol, the address, or the key
-        changes, or when you allow the other host for which the site failed. Without `api_key`, or with an empty one, the stored key stays, and `null` removes it. A key belongs to
+        changes, or when you allow the other host for which the site failed. For a site with a definition, read
+        `/indexers/sites/{id}/form` before you change `settings`, and send its `definition_checksum` back. Another
+        one is `409` with `indexer_definition_changed`. Without `api_key`, or with an empty one, the stored key stays, and `null` removes it. A key belongs to
         the scheme, host, and port of its site: for another one, enter it again.
         When somebody else changed the site after you read it, the answer is `409` with `indexer_site_changed`.
         A change that needs a call to a site that is off is `409` with `indexer_site_off`: turn it on first.
@@ -1612,6 +1616,25 @@ paths:
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       responses:
         "204": { description: Site removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/sites/{id}/form:
+    get:
+      tags: [indexers]
+      operationId: getStoredSiteForm
+      summary: Show what an operator can change at a site without an API.
+      description: |
+        Requires `admin.settings`. The settings are the ones of the definition that the site keeps, also
+        when the set in use has another one or none. A site with an API answers `404`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: "The addresses and the settings of the site.", content: { application/json: { schema: { $ref: "#/components/schemas/SiteForm" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -8175,6 +8198,16 @@ components:
             tries: { type: integer, minimum: 1, description: "Failed tries in a row." }
             retry_at: { type: string, format: date-time }
         set: { $ref: "#/components/schemas/DefinitionSet" }
+    IndexerSiteDefinition:
+      type: object
+      description: How Bloom reaches a site without an API. Absent for one with an API.
+      required: [id, version, settings, stored_settings]
+      additionalProperties: false
+      properties:
+        id: { type: string, description: "The one of `/indexers/definitions/sites`." }
+        version: { type: string, description: "The set that the copy of the site is from." }
+        settings: { type: object, additionalProperties: { type: string }, description: "What the operator entered, without secrets." }
+        stored_settings: { type: array, items: { type: string }, description: "The names of the stored secret settings." }
     AvailableSitesResponse:
       type: object
       required: [items]
@@ -8195,7 +8228,7 @@ components:
         problem: { type: string, description: "Why Bloom cannot use the site. Absent for one that works." }
     SiteForm:
       type: object
-      required: [id, name, media_kinds, addresses, settings]
+      required: [id, name, media_kinds, definition_checksum, addresses, settings]
       additionalProperties: false
       properties:
         id: { type: string }
@@ -8205,6 +8238,7 @@ components:
         description: { type: string }
         media_kinds: { type: array, items: { type: string, enum: [movies, series, music, books, games] } }
         problem: { type: string, description: "Why Bloom cannot use the site. Absent for one that works." }
+        definition_checksum: { type: string, description: "The SHA-256 of the definition. Send it back with what the operator entered." }
         addresses: { type: array, items: { type: string }, description: "The ones of the definition. The first one is the usual one." }
         settings:
           type: array
@@ -8217,7 +8251,7 @@ components:
               type: { type: string, description: "`text`, `password`, `checkbox`, `select`, or a kind that only shows a text, such as `info`." }
               label: { type: string }
               secret: { type: boolean, description: "True for a key or a password." }
-              default: { type: string, description: "The value without one of the operator. For `info`, the text." }
+              default: { type: string, description: "The value without one of the operator. Absent for a secret: a key in the definition is never used. For `info`, the text." }
               options:
                 type: array
                 items:
@@ -8269,7 +8303,8 @@ components:
         protocol: { type: string, enum: [newznab, torznab] }
         name: { type: string }
         address: { type: string }
-        has_api_key: { type: boolean }
+        has_api_key: { type: boolean, description: "Also true for a site with a stored secret setting." }
+        definition: { $ref: "#/components/schemas/IndexerSiteDefinition" }
         allowed_hosts: { type: array, items: { type: string } }
         searches_per_day: { type: integer, minimum: 1 }
         fetches_per_day: { type: integer, minimum: 1 }
@@ -8371,13 +8406,21 @@ components:
         wait_until: { type: string, format: date-time, description: Bloom itself makes no call before this time. A test does. }
     CreateIndexerSiteRequest:
       type: object
-      required: [protocol, name, address]
+      required: [name, address]
       additionalProperties: false
       properties:
         protocol: { type: string, enum: [newznab, torznab] }
         name: { type: string, minLength: 1, maxLength: 100 }
         address: { type: string, minLength: 1, description: "The address of the site or of its API, without a user or a query." }
         api_key: { type: string, maxLength: 1024, writeOnly: true }
+        definition_id: { type: string, description: "A site of `/indexers/definitions/sites` instead of a `protocol` and an `api_key`." }
+        definition_checksum: { type: string, description: "The one of the form that you read. A site with a `definition_id` needs it." }
+        settings:
+          type: object
+          additionalProperties: { type: [string, "null"], maxLength: 8192 }
+          description: |
+            The settings of such a site by their names. An empty secret keeps the stored one, and null removes a
+            setting. Secrets are never returned.
         allowed_hosts:
           type: array
           maxItems: 20
@@ -8387,13 +8430,22 @@ components:
         fetches_per_day: { type: [integer, "null"], minimum: 1, maximum: 1000000, description: The limit for each 24 hours. Without it there is none. }
     UpdateIndexerSiteRequest:
       type: object
-      required: [protocol, name, address, revision]
+      required: [name, address, revision]
       additionalProperties: false
       properties:
         protocol: { type: string, enum: [newznab, torznab] }
         name: { type: string, minLength: 1, maxLength: 100 }
         address: { type: string, minLength: 1, description: "The address of the site or of its API, without a user or a query." }
         api_key: { type: [string, "null"], maxLength: 1024, writeOnly: true, description: "Empty keeps the stored key, and null removes it." }
+        definition_id: { type: string, description: "A site of `/indexers/definitions/sites` instead of a `protocol` and an `api_key`. It can be left out, and never changes." }
+        definition_checksum: { type: string, description: "The one of the form of the site that you read. A change with `settings` needs it." }
+        settings:
+          type: object
+          additionalProperties: { type: [string, "null"], maxLength: 8192 }
+          description: |
+            The settings of such a site by their names. An empty secret keeps the stored one, and null removes a
+            setting. Secrets are never returned. Another scheme, host, or port needs all
+            stored secrets again.
         allowed_hosts:
           type: array
           maxItems: 20
@@ -8603,13 +8655,13 @@ components:
           properties:
             code: { const: indexer_check_failed }
             reason:
-              enum: [unauthorized, wrong_protocol, malformed, limited, unavailable, timeout, too_large, rejected, gone, certificate,
+              enum: [unauthorized, wrong_protocol, unreadable_definition, missing_credentials, malformed, limited, unavailable, timeout, too_large, rejected, gone, certificate,
                 invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address]
         - title: An indexer site that gets no call for now
           properties:
             code: { const: indexer_site_waits }
             reason:
-              enum: [unauthorized, wrong_protocol, malformed, limited, unavailable, timeout, too_large, rejected, gone, certificate,
+              enum: [unauthorized, wrong_protocol, unreadable_definition, missing_credentials, malformed, limited, unavailable, timeout, too_large, rejected, gone, certificate,
                 invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, daily_limit]
       properties:
         code:
@@ -8674,6 +8726,7 @@ components:
         - download_client_in_use
         - indexer_check_failed
         - indexer_site_changed
+        - indexer_definition_changed
         - indexer_site_off
         - indexer_site_busy
         - indexer_site_waits

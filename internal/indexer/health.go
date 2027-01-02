@@ -27,7 +27,7 @@ func waitAfter(count int, failed *core.IndexerError) time.Duration {
 	switch {
 	case failed.RetryAfter > 0:
 		return min(failed.RetryAfter, maxWait)
-	case failed.Kind == core.IndexerUnauthorized:
+	case failed.Kind == core.IndexerUnauthorized || failed.Kind == core.IndexerMissingCredentials:
 		return refusedKeyWait
 	default:
 		steps := waitSteps()

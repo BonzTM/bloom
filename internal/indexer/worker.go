@@ -22,6 +22,12 @@ const (
 // Run makes one light call to each site that had none for a while, or none since the
 // module went on. So an operator who turns it on soon learns whether the sites work.
 func (s *Service) Run(ctx context.Context) error {
+	if err := s.Store.HideDefinitionSites(ctx); err != nil && ctx.Err() == nil {
+		s.Logger.WarnContext(ctx, "an older version could call the sites with a definition", "error", err)
+	}
+	if err := s.Store.RetryUnreadableSites(ctx); err != nil && ctx.Err() == nil {
+		s.Logger.WarnContext(ctx, "sites that an older version could not read wait up to an hour", "error", err)
+	}
 	ticker := time.NewTicker(passInterval)
 	defer ticker.Stop()
 	for {
@@ -93,7 +99,7 @@ func (s *Service) askLightly(ctx context.Context, id string, since time.Time) er
 	client, _, err := s.storedClient(stored)
 	if err != nil {
 		s.release(ctx, claim)
-		return err
+		return s.noteFailure(ctx, stored.IndexerSite, err)
 	}
 	offered, err := s.lightAnswer(ctx, stored.IndexerSite, client, s.turnWith(claim, stored.IndexerSite))
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/httputil"
 	"github.com/BonzTM/bloom/internal/indexer"
+	"github.com/BonzTM/bloom/internal/indexer/sets"
 	"github.com/BonzTM/bloom/internal/telemetry"
 )
 
@@ -26,6 +28,8 @@ type indexerSites interface {
 	Delete(ctx context.Context, id string) error
 	Test(ctx context.Context, id string) (core.IndexerSite, error)
 	Switch(ctx context.Context, id string, on bool) (core.IndexerSite, error)
+	// Form is for a site with a definition.
+	Form(ctx context.Context, id string) (sets.SiteForm, error)
 }
 
 type indexerSiteRequest struct {
@@ -36,6 +40,12 @@ type indexerSiteRequest struct {
 	AllowedHosts   []string             `json:"allowed_hosts"`
 	SearchesPerDay *int                 `json:"searches_per_day"`
 	FetchesPerDay  *int                 `json:"fetches_per_day"`
+	// DefinitionID and Settings are for a site without an API (spec 0007). Null takes a
+	// setting away.
+	DefinitionID string `json:"definition_id"`
+	// DefinitionChecksum is the one of the form that the caller read.
+	DefinitionChecksum string             `json:"definition_checksum"`
+	Settings           map[string]*string `json:"settings"`
 	// Revision is the one that the caller saw. Only a change has it.
 	Revision *int64 `json:"revision"`
 }
@@ -65,11 +75,21 @@ type indexerSiteResponse struct {
 	SearchesPerDay *int                    `json:"searches_per_day,omitempty"`
 	FetchesPerDay  *int                    `json:"fetches_per_day,omitempty"`
 	MediaKinds     []core.IndexerMediaKind `json:"media_kinds"`
-	Enabled        bool                    `json:"enabled"`
-	Failure        *indexerFailureResponse `json:"failure,omitempty"`
-	Revision       int64                   `json:"revision"`
-	CreatedAt      time.Time               `json:"created_at"`
-	UpdatedAt      time.Time               `json:"updated_at"`
+	// Definition is absent for a site with an API.
+	Definition *siteDefinitionResponse `json:"definition,omitempty"`
+	Enabled    bool                    `json:"enabled"`
+	Failure    *indexerFailureResponse `json:"failure,omitempty"`
+	Revision   int64                   `json:"revision"`
+	CreatedAt  time.Time               `json:"created_at"`
+	UpdatedAt  time.Time               `json:"updated_at"`
+}
+
+// siteDefinitionResponse has the readable settings, and only the names of the secret ones.
+type siteDefinitionResponse struct {
+	ID             string            `json:"id"`
+	Version        string            `json:"version"`
+	Settings       map[string]string `json:"settings"`
+	StoredSettings []string          `json:"stored_settings"`
 }
 
 // indexerFailureResponse is why the last calls of a site failed.
@@ -97,6 +117,12 @@ func indexerSiteDTO(site core.IndexerSite) indexerSiteResponse {
 		MediaKinds: site.Capabilities.MediaKinds(), Revision: site.Revision, CreatedAt: site.CreatedAt, UpdatedAt: site.UpdatedAt,
 		Enabled: !site.Off,
 	}
+	if used := site.Definition; used != nil {
+		response.Definition = &siteDefinitionResponse{
+			ID: used.ID, Version: used.Version, Settings: map[string]string{}, StoredSettings: append([]string{}, used.SecretNames...),
+		}
+		maps.Copy(response.Definition.Settings, used.Settings)
+	}
 	if failure := site.Failure; failure != nil {
 		response.Failure = &indexerFailureResponse{Reason: failure.Reason, Host: failure.Host, Since: failure.Since, WaitUntil: failure.WaitUntil}
 	}
@@ -108,6 +134,7 @@ func (request indexerSiteRequest) settings() indexer.Settings {
 		Protocol: request.Protocol, Name: request.Name, Address: request.Address, Hosts: request.AllowedHosts,
 		SearchesPerDay: request.SearchesPerDay, FetchesPerDay: request.FetchesPerDay,
 		APIKey: core.NewSecretText(request.APIKey.entered), RemoveKey: request.APIKey.remove,
+		DefinitionID: request.DefinitionID, DefinitionChecksum: request.DefinitionChecksum, Values: request.Settings,
 	}
 }
 
@@ -252,7 +279,12 @@ func (s *Server) answerIndexerSite(w http.ResponseWriter, r *http.Request, actio
 func indexerFieldMessage(wrong *core.IndexerSiteFieldError) string {
 	switch wrong.Code {
 	case "required":
-		return "must be entered again, because the key belongs to the address before"
+		if wrong.Field == "definition_checksum" {
+			return "must be the one of the form that you read"
+		}
+		return "must be entered again, because Bloom has no key for this address"
+	case "not_supported":
+		return "is a site that Bloom cannot use yet"
 	case "repeats_key":
 		return "must not have the key in it, because everybody who may see the site can read it"
 	default:
@@ -297,6 +329,8 @@ func indexerErrorClass(err error) (int, string, bool) {
 		return http.StatusConflict, codeIndexerSiteBusy, true
 	case errors.Is(err, core.ErrIndexerSiteChanged):
 		return http.StatusConflict, codeIndexerSiteChanged, true
+	case errors.Is(err, core.ErrIndexerDefinitionChanged):
+		return http.StatusConflict, codeIndexerDefinitionChanged, true
 	case errors.Is(err, core.ErrModuleOff): // It can end a call in the middle.
 		return 0, "", false
 	case errors.As(err, &failed):

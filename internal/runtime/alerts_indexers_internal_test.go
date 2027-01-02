@@ -9,6 +9,7 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
 	"github.com/BonzTM/bloom/internal/indexer"
+	"github.com/BonzTM/bloom/internal/indexer/sets"
 	"github.com/BonzTM/bloom/internal/secrets"
 )
 
@@ -29,6 +30,8 @@ func (r *alertRig) addIndexers(module *module, clock core.Clock, logger *slog.Lo
 	r.indexers, err = indexer.NewService(indexer.Dependencies{
 		Store: store, Cipher: cipher, Gate: module.gate, Clock: clock, Logger: logger,
 		SwitchedAt: func(context.Context) (time.Time, error) { return time.Time{}, nil },
+		// None of these sites has a definition.
+		Definitions: &sets.Catalog{}, NewDefinitionSite: indexer.NewDefinitionSites(nil, nil),
 		NewSite: func(site core.IndexerSite, _ core.SecretText, _ func(context.Context) error) (indexer.SiteClient, error) {
 			return alertSite{r, site.Name}, nil
 		},

@@ -119,6 +119,12 @@ const (
 	IndexerTimeout IndexerErrorKind = "timeout"
 	// IndexerMalformed reports an answer that is not of the protocol, such as a web page.
 	IndexerMalformed IndexerErrorKind = "malformed"
+	// IndexerUnreadable reports that this version of Bloom cannot read or use the definition of
+	// the site, so the site got no call.
+	IndexerUnreadable IndexerErrorKind = "unreadable_definition"
+	// IndexerMissingCredentials reports that Bloom does not have the keys of the site any more,
+	// for example because an older version wrote over them. The site got no call.
+	IndexerMissingCredentials IndexerErrorKind = "missing_credentials"
 	// IndexerTooLarge reports an answer over the size limit.
 	IndexerTooLarge IndexerErrorKind = "too_large"
 	// IndexerGone reports that the site does not have the file of a release any more. Only

@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"time"
@@ -32,6 +34,13 @@ type SiteDefinition struct {
 	Content            []byte
 	// Problem is why Bloom cannot use the file, for the operator.
 	Problem string
+}
+
+// Checksum tells one content of a definition from another. What an operator enters belongs
+// to the one that they saw: a secret of it can be an ordinary text in another one.
+func (d SiteDefinition) Checksum() string {
+	sum := sha256.Sum256(d.Content)
+	return hex.EncodeToString(sum[:])
 }
 
 // DefinitionSourceState says where sets come from, and how the last try ended.

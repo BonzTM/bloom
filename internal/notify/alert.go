@@ -10,14 +10,16 @@ import (
 
 // alertReasons says in words why something fails. A code that is not here adds nothing.
 var alertReasons = map[string]string{
-	string(core.ConnectionUnreachable):  "It cannot be reached.",
-	string(core.ConnectionUnauthorized): "It refuses the stored key.",
-	string(core.ConnectionNotFound):     "Something else answers at its address.",
-	string(core.ConnectionMalformed):    "Its answers do not make sense.",
-	string(core.IndexerUnavailable):     "It cannot be reached.",
-	string(core.IndexerTimeout):         "It does not answer in time.",
-	string(core.IndexerLimited):         "It says that it got too many calls.",
-	string(core.IndexerRejected):        "It refuses the search.",
+	string(core.ConnectionUnreachable):     "It cannot be reached.",
+	string(core.ConnectionUnauthorized):    "It refuses the stored key.",
+	string(core.ConnectionNotFound):        "Something else answers at its address.",
+	string(core.ConnectionMalformed):       "Its answers do not make sense.",
+	string(core.IndexerUnavailable):        "It cannot be reached.",
+	string(core.IndexerTimeout):            "It does not answer in time.",
+	string(core.IndexerLimited):            "It says that it got too many calls.",
+	string(core.IndexerRejected):           "It refuses the search.",
+	string(core.IndexerMissingCredentials): "Bloom has no key for it any more.",
+	string(core.IndexerUnreadable):         "This version of Bloom cannot use its definition.",
 }
 
 // alertWords are the words for one kind of alert.

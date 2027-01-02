@@ -36,6 +36,7 @@ var rollbackChecks = []struct {
 	{"back-records", checkOlderRecords},
 	{"back-accounts", checkOlderAccounts},
 	{"back-keys", checkOlderRefusesKeys},
+	{"back-tracker", checkTrackerOnOlder},
 	{"back-before-lease-end", checkBeforeLeaseEnd},
 	{"back-after-lease-end", checkAfterLeaseEnd},
 	{"back-alerts", checkAlertsBack},
@@ -45,6 +46,7 @@ var rollbackChecks = []struct {
 	{"forward-trail", checkTrailForward},
 	{"again-keys", checkKeysAfterSecondUpgrade},
 	{"forward-modules", checkModulesAfterReturn},
+	{"forward-tracker", checkTrackerAfterReturn},
 	{"alerts-up-again", checkAlertsUpAgain},
 	{"forward-definitions", checkDefinitionsAfterReturn},
 	{"forward-schedule", checkScheduleForward},
@@ -91,6 +93,7 @@ func TestRollback(t *testing.T) {
 			s.definitionsLoaded(ctx, t)
 			s.leaveSearchers(ctx, t)
 			state.search = s.leaveSearch(ctx, t)
+			s.leaveTrackers(ctx, t)
 			s.switchModule(ctx, t, "downloaders", true)
 			s.addClient(ctx, t, "New client")
 			s.leaveRequests(ctx, t, state)

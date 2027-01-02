@@ -477,7 +477,7 @@ GET /indexers/definitions/sites
 	almost owner, owner | 200 | lists .items 69, .items[].media_kinds 1
 GET /indexers/definitions/sites/{id}
 	needs: admin.settings
-	fields: .addresses .id .media_kinds .name .problem .settings .settings[].label .settings[].name .settings[].secret .settings[].type .type
+	fields: .addresses .definition_checksum .id .media_kinds .name .problem .settings .settings[].label .settings[].name .settings[].secret .settings[].type .type
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | lists .addresses 1, .media_kinds 1, .settings 1
@@ -521,10 +521,10 @@ GET /indexers/searches/{id}/results
 	other: almost owner, owner | 404 not_found
 GET /indexers/sites
 	needs: admin.settings
-	fields: .items .items[].address .items[].allowed_hosts .items[].created_at .items[].enabled .items[].has_api_key .items[].id .items[].media_kinds .items[].name .items[].protocol .items[].revision .items[].updated_at .next_cursor
+	fields: .items .items[].address .items[].allowed_hosts .items[].created_at .items[].definition .items[].definition.id .items[].definition.settings .items[].definition.settings.sort .items[].definition.stored_settings .items[].definition.version .items[].enabled .items[].has_api_key .items[].id .items[].media_kinds .items[].name .items[].protocol .items[].revision .items[].updated_at .next_cursor
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
-	almost owner, owner | 200 | sees «indexer site», «indexer», «spare indexer site» | lists .items 2, .items[].allowed_hosts 0, .items[].media_kinds 4
+	almost owner, owner | 200 | sees «defined site», «indexer site», «indexer», «spare indexer site» | lists .items 3, .items[].allowed_hosts 0, .items[].definition.stored_settings 1, .items[].media_kinds 6
 POST /indexers/sites
 	needs: admin.settings
 	fields: .address .allowed_hosts .created_at .enabled .has_api_key .id .media_kinds .name .protocol .revision .updated_at
@@ -542,6 +542,12 @@ PUT /indexers/sites/{id}
 	visitor | 401 unauthorized | logs auth.session failure missing_session
 	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
 	almost owner, owner | 200 | sees «indexer site», «indexer» | lists .allowed_hosts 0, .media_kinds 2 | changes ~indexer_sites(«indexer site») name=Another name name_key=another name revision=2 searches_per_day=5 updated_at=<now> | logs indexer_site.update success
+GET /indexers/sites/{id}/form
+	needs: admin.settings
+	fields: .addresses .definition_checksum .id .language .media_kinds .name .settings .settings[].default .settings[].label .settings[].name .settings[].options .settings[].options[].label .settings[].options[].value .settings[].secret .settings[].type .type
+	visitor | 401 unauthorized | logs auth.session failure missing_session
+	nobody, member, approver | 403 forbidden | logs auth.permission denied permission_missing admin.settings
+	almost owner, owner | 200 | lists .addresses 1, .media_kinds 2, .settings 2, .settings[].options 2
 PUT /indexers/sites/{id}/enabled
 	needs: admin.settings
 	fields: .address .allowed_hosts .created_at .enabled .has_api_key .id .media_kinds .name .protocol .revision .updated_at

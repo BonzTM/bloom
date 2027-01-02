@@ -82,6 +82,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runDownloadClientEngineTests(t, pool, driver)
 	runDownloadEngineTests(t, pool, driver)
 	runIndexerSiteEngineTests(t, pool, driver)
+	runDefinitionSiteEngineTests(t, pool, driver)
 	runReleaseSearchEngineTests(t, pool, driver, store)
 	runAlertEngineTests(t, pool, driver)
 	runMetadataProviderEngineTests(t, pool, driver)
@@ -2174,6 +2175,7 @@ func expectedForeignKeys() []string {
 		"import_uploads:import_id:imports:id:CASCADE",
 		"imports:media_server_id:media_servers:id:CASCADE",
 		"imports:requested_by:accounts:id:RESTRICT",
+		"indexer_site_definitions:site_id:indexer_sites:id:CASCADE",
 		"indexer_site_uses:site_id:indexer_sites:id:CASCADE",
 		"invite_libraries:invite_id:invites:id:CASCADE",
 		"invite_provisioning_failures:account_id:accounts:id:SET NULL",

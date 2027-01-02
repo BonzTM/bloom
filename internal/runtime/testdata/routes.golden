@@ -62,6 +62,7 @@ POST /api/v1/indexers/sites access=permission permission=admin.settings also= an
 PUT /api/v1/indexers/sites/{id} access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
 DELETE /api/v1/indexers/sites/{id} access=permission permission=admin.settings also= any=[] authRequired
 PUT /api/v1/indexers/sites/{id}/enabled access=permission permission=admin.settings also= any=[] authRequired
+GET /api/v1/indexers/sites/{id}/form access=permission permission=admin.settings also= any=[] authRequired
 POST /api/v1/indexers/sites/{id}/test access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
 GET /api/v1/invite/{code} access=public permission= also= any=[]
 POST /api/v1/invite/{code}/accept access=public permission= also= any=[] sessions authRequired optionalAccount sessionOnly

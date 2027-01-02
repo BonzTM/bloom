@@ -354,6 +354,10 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	s.addMailChannel(ctx, t, s.mail)
 	s.shared["definitions"] = s.definitionArchive(t)
 	s.switchModule(ctx, t, "indexers", true)
+	// It is off, so no search asks it, and the set in use is the other one again.
+	s.uploadTrackers(ctx, t)
+	s.shared["defined site"] = s.addTracker(ctx, t, "Defined site").ID
+	s.do(ctx, t, http.StatusOK, "matrix-tracker-off", http.MethodPut, "/indexers/sites/"+s.shared["defined site"]+"/enabled", object{"enabled": false}, nil)
 	s.uploadDefinitions(ctx, t)
 	s.shared["indexer site"], s.shared["spare indexer site"] = s.addIndexer(ctx, t, "Matrix site").ID, s.addIndexer(ctx, t, "Spare site").ID
 	s.switchModule(ctx, t, "downloaders", true)

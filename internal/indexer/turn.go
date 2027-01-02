@@ -19,7 +19,7 @@ const (
 )
 
 // turn makes one call to a site when no other one is under way, and not sooner than
-// core.IndexerCallGap after the last one.
+// the gap of the site after the last one.
 type turn func(ctx context.Context, call func(context.Context) error) error
 
 // turnOf is for what a person asks of this one site, which is over the waits, and for the
@@ -68,7 +68,7 @@ func (s *Service) waitForTurn(ctx context.Context, site core.IndexerSite, overWa
 }
 
 // turnOfNew is for a site that is not stored yet, so only this check calls it.
-func (s *Service) turnOfNew() turn {
+func (s *Service) turnOfNew(gap time.Duration) turn {
 	var next time.Time
 	return func(ctx context.Context, call func(context.Context) error) error {
 		select {
@@ -76,14 +76,14 @@ func (s *Service) turnOfNew() turn {
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		}
-		defer func() { next = time.Now().Add(core.IndexerCallGap) }()
+		defer func() { next = time.Now().Add(gap) }()
 		return s.Gate.Do(ctx, call)
 	}
 }
 
 func (s *Service) newClaim(site core.IndexerSite) core.IndexerCallClaim {
 	now := s.now()
-	return core.IndexerCallClaim{SiteID: site.ID, Connection: site.Connection, At: now, Until: core.NormalizeTime(now.Add(callLease))}
+	return core.IndexerCallClaim{SiteID: site.ID, Connection: site.Connection, Gap: site.CallGap(), At: now, Until: core.NormalizeTime(now.Add(callLease))}
 }
 
 // callClaimed asks the gate, makes the call, and lets the next one follow after the gap.
@@ -93,7 +93,7 @@ func (s *Service) callClaimed(ctx context.Context, claim core.IndexerCallClaim, 
 }
 
 func (s *Service) release(ctx context.Context, claim core.IndexerCallClaim) {
-	s.releaseAt(ctx, claim, s.now().Add(core.IndexerCallGap))
+	s.releaseAt(ctx, claim, s.now().Add(claim.Gap))
 }
 
 // releaseNow is for a turn without a call.

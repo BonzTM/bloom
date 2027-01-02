@@ -164,7 +164,9 @@ type harness struct {
 	store   *memoryStore
 	world   *world
 	gate    *openGate
-	logs    *strings.Builder
+	// definitions is the set in use.
+	definitions definitionShelf
+	logs        *strings.Builder
 	// switched is when the module went on.
 	switched time.Time
 }
@@ -177,10 +179,12 @@ func newHarness(t *testing.T) *harness {
 	}
 	h := &harness{
 		store: &memoryStore{rows: map[string]core.IndexerSiteRecord{}, called: map[string]time.Time{}, free: map[string]time.Time{}}, gate: &openGate{}, logs: &strings.Builder{},
-		world: &world{speaks: core.IndexerNewznab, kinds: []int{5000, 2000, 2000}, refuses: map[string]error{}},
+		world:       &world{speaks: core.IndexerNewznab, kinds: []int{5000, 2000, 2000}, refuses: map[string]error{}},
+		definitions: usualDefinitions(),
 	}
 	h.service, err = indexer.NewService(indexer.Dependencies{
 		Store: h.store, Cipher: cipher, Gate: h.gate, Clock: bubbleClock{}, NewSite: h.world.newSite,
+		Definitions: h.definitions, NewDefinitionSite: h.world.newDefinitionSite,
 		SwitchedAt: func(context.Context) (time.Time, error) { return h.switched, nil },
 		Logger:     slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})

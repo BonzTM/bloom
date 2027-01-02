@@ -196,25 +196,40 @@ search:
 	}
 }
 
-// A file can bring a key of its own as the default of a setting. It is a credential too,
-// until the operator enters another one or none.
+// A file can bring a key of its own as the default of a setting. Bloom never uses it and never
+// shows it: the operator enters one.
 func TestSecretsOfASite(t *testing.T) {
 	t.Parallel()
 	source := strings.Replace(fixture(t, "tracker"), "  - {name: apikey, type: text, label: Key}\n",
-		"  - {name: apikey, type: text, label: Key, default: shared-key}\n  - {name: pin, type: password, label: Pin}\n  - {name: username, type: text, label: User}\n", 1)
+		"  - {name: apikey, type: text, label: Key, default: shared-key}\n  - {name: pin, type: password, label: Pin, default: shared-pin}\n  - {name: username, type: text, label: User, default: guest}\n", 1)
 	d, err := Read([]byte(source))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for want, settings := range map[string]map[string]string{
-		"shared-key": nil, "own 1234": {"apikey": "own", "pin": "1234", "username": "me"}, "": {"apikey": ""},
+	if d.Settings[0].Default != "" || d.Settings[1].Default != "" || d.Settings[2].Default != "guest" {
+		t.Errorf("the defaults are %+v", d.Settings[:3])
+	}
+	for name, test := range map[string]struct {
+		site Site
+		want string
+	}{
+		"nothing entered":                {Site{}, ""},
+		"an empty key":                   {Site{Settings: map[string]string{"apikey": ""}}, ""},
+		"both":                           {Site{Settings: map[string]string{"apikey": "own", "pin": "1234", "username": "me"}}, "own 1234"},
+		"one that was a password before": {Site{Settings: map[string]string{"username": "me"}, SecretNames: []string{"username"}}, "me"},
 	} {
+		test.site.Definition = d
 		var got []string
-		for _, secret := range (Site{Definition: d, Settings: settings}).Secrets() {
+		for _, secret := range test.site.Secrets() {
 			got = append(got, secret.Reveal())
 		}
-		if strings.Join(got, " ") != want {
-			t.Errorf("secrets with %v = %q, want %q", settings, got, want)
+		if strings.Join(got, " ") != test.want {
+			t.Errorf("%s: %q, want %q", name, got, test.want)
+		}
+		for setting, value := range test.site.values(core.IndexerQuery{}) {
+			if strings.Contains(value, "shared") {
+				t.Errorf("%s: a request has %s in %s", name, value, setting)
+			}
 		}
 	}
 }

@@ -228,3 +228,10 @@ func (c *Client) Expect(ctx context.Context, status int, name, method, path stri
 	}
 	return nil
 }
+
+// Patient returns the same client for an answer that takes as long as Bloom lets a check take.
+func (c *Client) Patient() *Client {
+	patient := *c
+	patient.http = &http.Client{Timeout: 45 * time.Second, Jar: c.http.Jar, CheckRedirect: c.http.CheckRedirect}
+	return &patient
+}

@@ -85,12 +85,15 @@ your download client. Some torrent sites have a magnet link instead, which you c
 
 - **Edit** keeps the stored key when you leave the field empty. A site with another scheme, host, or
   port needs its key again, because a key belongs to one address.
+  For a site that comes from a definition, search again after you change its key: an older result can have
+  the old key in its link. When Bloom says that it has no key for such a site any more, enter the key
+  again here. An older version of Bloom can have written over it.
 - **Test** asks the site again, and says whether it works. It does not count for your limit in Bloom,
   but the site may count it.
 - **Remove** also deletes the key.
 
 Bloom never shows a stored key. It makes one call at a time to each site, at least 2 seconds
-apart. A site that had none for 15 minutes gets one light call.
+apart, or more when a definition asks for it. A site that had none for 15 minutes gets one light call.
 
 ## Turn one site off
 
@@ -107,7 +110,7 @@ The list says why, since when, and when Bloom tries again. The other sites go on
 | the first failure | 1 minute |
 | more failures in a row | 5, 10, 20, 40, and then 60 minutes |
 | a site that says how long to wait | as long as it says, up to 24 hours |
-| a refused API key | 6 hours |
+| a refused or missing API key | 6 hours |
 
 Bloom then checks the site with its next regular call, which can be up to 15 minutes later. **Test**
 does not wait: it asks the site now, and a good answer ends the wait. A restart of Bloom keeps the

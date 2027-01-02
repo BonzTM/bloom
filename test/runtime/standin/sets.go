@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"time"
 )
@@ -42,17 +44,30 @@ func NewSets(ctx context.Context, host string, definition []byte) (*Sets, error)
 	return s, err
 }
 
-// PackSet returns an archive with one definition. A zero date leaves the date out.
+// PackSet returns an archive with the definition api. A zero date leaves the date out.
 func PackSet(definition []byte, date time.Time) ([]byte, error) {
+	return packSites(date, map[string][]byte{"api": definition})
+}
+
+// PackTrackers returns an archive with the definitions of the two trackers of Indexer.
+func PackTrackers() ([]byte, error) {
+	return packSites(time.Time{}, map[string][]byte{TrackerID: []byte(trackerDefinition), PublicTrackerID: []byte(publicTrackerDefinition)})
+}
+
+func packSites(date time.Time, definitions map[string][]byte) ([]byte, error) {
 	var archive bytes.Buffer
 	writer := zip.NewWriter(&archive)
-	entry, err := writer.CreateHeader(&zip.FileHeader{
-		Name: "Sets/definitions/v11/api.yml", Method: zip.Store, Modified: date,
-	})
-	if err != nil {
-		return nil, err
+	for _, name := range slices.Sorted(maps.Keys(definitions)) {
+		entry, err := writer.CreateHeader(&zip.FileHeader{
+			Name: "Sets/definitions/v11/" + name + ".yml", Method: zip.Store, Modified: date,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := entry.Write(definitions[name]); err != nil {
+			return nil, err
+		}
 	}
-	_, err = entry.Write(definition)
-	err = errors.Join(err, writer.SetComment(SetVersion), writer.Close())
+	err := errors.Join(writer.SetComment(SetVersion), writer.Close())
 	return archive.Bytes(), err
 }

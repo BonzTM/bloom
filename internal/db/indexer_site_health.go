@@ -82,6 +82,9 @@ func (s *indexerSites) RecordIndexerFailure(ctx context.Context, id string, conn
 
 func (s *indexerSites) SwitchIndexerSite(ctx context.Context, id string, on bool, at time.Time) (bool, error) {
 	changed, err := s.switchRow(ctx, id, on, core.NormalizeTime(at))
+	if err == nil && changed == 0 {
+		changed, err = s.switchDefinitionSite(ctx, id, on, core.NormalizeTime(at))
+	}
 	if err != nil {
 		return false, fmt.Errorf("switch indexer site: %w", err)
 	}

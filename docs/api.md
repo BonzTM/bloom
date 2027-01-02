@@ -127,8 +127,7 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
 
 ## Keep the definitions of sites without an API
 
-Many sites have no API. A definition says how Bloom reads the pages of one of them. Nothing uses the
-definitions yet.
+Many sites have no API. A definition says how Bloom reads the answers of one of them.
 
 - While the module `indexers` is on, Bloom downloads the public set from GitHub, about 1 MB, once. It
   calls `github.com` and `codeload.github.com` over HTTPS and says only that it is Bloom.
@@ -139,6 +138,12 @@ definitions yet.
   media. One with a `problem` cannot be added yet, and the text says why.
 - `GET /api/v1/indexers/definitions/sites/{id}` shows the addresses of one site and what you enter for
   it. `secret` marks a key or a password.
+- `GET /api/v1/indexers/sites/{id}/form` shows the same for a site that you added, from its own
+  copy. A change of its `settings` needs the `definition_checksum` of this form.
+- `POST /api/v1/indexers/sites` adds such a site with its `definition_id` and its `settings` in place of
+  `protocol` and `api_key`. Bloom checks it first, and keeps its own copy of the definition. Send the
+  `definition_checksum` of the form too. `409` with `indexer_definition_changed` means that the
+  definition is another one since then: read the form again, because other settings can be secret.
 - `PUT /api/v1/indexers/definitions/source` names another `.zip` archive, and the hosts that it may
   redirect to. `null` is the public one. The set in use stays until the new one is there.
 - `POST /api/v1/indexers/definitions/retry` ends the wait after a failure. It takes no body and changes

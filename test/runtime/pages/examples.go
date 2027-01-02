@@ -21,9 +21,10 @@ type Example struct {
 // examples are for the routes whose first record is not in the list above them, by the
 // beginning of the route. /invites/{id} needs none, because /invites lists the invites.
 var examples = map[string]Example{
-	"/metadata/":          {ID: "3001"}, // A title, a person, or a genre of the stand-in.
-	"/playback/watches/":  {List: "/playback/history"},
-	"/indexers/searches/": {Nobody: "a search belongs to whoever made it, and none of these people made one"},
+	"/metadata/":                {ID: "3001"}, // A title, a person, or a genre of the stand-in.
+	"/playback/watches/":        {List: "/playback/history"},
+	"/indexers/searches/":       {Nobody: "a search belongs to whoever made it, and none of these people made one"},
+	"/indexers/sites/{id}/form": {Nobody: "the first site has an API, so it has no such form"},
 	// The list also has sites without a definition.
 	"/indexers/definitions/sites/": {ID: "api"},
 }
