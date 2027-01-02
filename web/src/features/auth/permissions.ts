@@ -7,6 +7,7 @@ export const permissions = {
   adminSettings: "admin.settings",
   adminRoles: "admin.roles",
   adminBackup: "admin.backup",
+  releasesSearch: "releases.search",
   usersInvite: "users.invite",
   usersManage: "users.manage",
   statsReadAll: "stats.read.all",

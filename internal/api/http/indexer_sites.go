@@ -282,6 +282,10 @@ func (s *Server) auditIndexerSite(r *http.Request, action, id string, err error)
 func indexerErrorClass(err error) (int, string, bool) {
 	var failed *core.IndexerError
 	switch {
+	case errors.Is(err, core.ErrReleaseExpired):
+		return http.StatusGone, codeSearchExpired, true
+	case errors.Is(err, core.ErrTooManyReleaseSearches):
+		return http.StatusTooManyRequests, codeTooManySearches, true
 	case errors.Is(err, core.ErrIndexerSiteOff):
 		return http.StatusConflict, codeIndexerSiteOff, true
 	case errors.Is(err, core.ErrIndexerBusy):

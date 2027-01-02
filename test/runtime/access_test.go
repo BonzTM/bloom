@@ -43,7 +43,7 @@ type signedIn struct {
 var addedPermissions = map[string][]string{
 	// 00041, 00047, 00049, and 00054 give them to the owner role, which has every permission
 	// (docs/upgrading.md).
-	"owner": {"requests.auto_approve", "reports.manage", "api_keys.manage.own", "admin.backup"},
+	"owner": {"requests.auto_approve", "reports.manage", "api_keys.manage.own", "admin.backup", "releases.search"},
 }
 
 // upgraded is what an identity becomes: the same, and the added permissions. A newer

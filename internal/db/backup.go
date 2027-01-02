@@ -37,6 +37,7 @@ var backupTables = []string{
 	"module_switches", "notification_channel_subscriptions", "notification_channels", "notification_event_recipients",
 	"notification_events", "notification_messages", "notification_outbox",
 	"playback_notification_emissions", "problem_report_comments", "problem_reports",
+	"release_results", "release_search_sites", "release_searches",
 	"request_profile_tags", "request_profiles", "request_seasons", "requests", "restores", "role_permissions",
 	"role_request_quotas", "roles", "sessions", "title_availability_subscriptions",
 	"title_subscription_kinds", "trail_steps", "watch_positions", "watch_segments", "watches",

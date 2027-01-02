@@ -78,7 +78,7 @@ func twoProcessesKeepOneLimit(t *testing.T, inTime func(*testing.T, func(*testin
 
 func oneSearch(t *testing.T, process *indexer.Service, id string) error {
 	t.Helper()
-	_, err := process.SearchSite(t.Context(), id, core.ReleaseQuery{Kind: core.ReleaseText, Text: "ubuntu"})
+	_, err := process.SearchSite(t.Context(), id, core.ReleaseQuery{Kind: core.ReleaseText, Text: "ubuntu"}, time.Now().Add(core.ReleaseSearchTime))
 	return err
 }
 

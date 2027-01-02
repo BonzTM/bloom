@@ -120,6 +120,27 @@ func checkIndexersAfterReturn(ctx context.Context, t *testing.T, s *site, state 
 	if before == nil || onOlder && !olderHas(t, "/indexers/sites") {
 		t.Errorf("the site was stored: %t, and the older version called it: %t", before != nil, onOlder)
 	}
+	var search releaseSearch
+	s.do(ctx, t, http.StatusOK, "search-after-return", http.MethodGet, "/indexers/searches/"+state.search, nil, &search)
+	if search.state("New site") != "site done" || search.Found != 1 {
+		t.Errorf("the search of before the step back is %+v", search)
+	}
+	var roles struct {
+		Items []struct {
+			Name        string
+			Permissions []string
+		}
+	}
+	s.do(ctx, t, http.StatusOK, "roles-after-return", http.MethodGet, "/roles", nil, &roles)
+	if !slices.ContainsFunc(roles.Items, func(role struct {
+		Name        string
+		Permissions []string
+	},
+	) bool {
+		return role.Name == "Searchers" && slices.Equal(role.Permissions, []string{"releases.search"})
+	}) {
+		t.Errorf("the custom role lost its permission: %+v", roles.Items)
+	}
 	s.do(ctx, t, http.StatusOK, "indexer-after-return", http.MethodPost, "/indexers/sites/"+text(before["id"])+"/test", nil, nil)
 }
 
@@ -129,4 +150,19 @@ func (s *site) leaveSiteOff(ctx context.Context, t *testing.T) {
 	var saved indexerSite
 	s.do(ctx, t, http.StatusCreated, "indexer-off-site", http.MethodPost, "/indexers/sites", s.newIndexer("Off site", "torznab", "/torznab/api", standin.IndexerKey), &saved)
 	s.do(ctx, t, http.StatusOK, "indexer-off-switch", http.MethodPut, "/indexers/sites/"+saved.ID+"/enabled", object{"enabled": false}, nil)
+}
+
+// leaveSearch does a search as the owner, and makes a role that may search.
+func (s *site) leaveSearch(ctx context.Context, t *testing.T) string {
+	t.Helper()
+	s.do(ctx, t, http.StatusCreated, "role-searchers", http.MethodPost, "/roles", object{"name": "Searchers", "permissions": []string{"releases.search"}}, nil)
+	var search releaseSearch
+	s.do(ctx, t, http.StatusAccepted, "search-left", http.MethodPost, "/indexers/searches", object{"kind": "text", "text": "ubuntu"}, &search)
+	s.wait(ctx, t, shortPass, "the search is finished", func(context.Context) error {
+		if s.do(ctx, t, http.StatusOK, "search-left", http.MethodGet, "/indexers/searches/"+search.ID, nil, &search); !search.Finished {
+			return fmt.Errorf("it is %+v", search)
+		}
+		return nil
+	})
+	return search.ID
 }

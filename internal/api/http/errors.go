@@ -73,6 +73,8 @@ const (
 	codeIndexerSiteChanged        = "indexer_site_changed"
 	codeIndexerSiteOff            = "indexer_site_off"
 	codeIndexerSiteBusy           = "indexer_site_busy"
+	codeSearchExpired             = "search_expired"
+	codeTooManySearches           = "too_many_searches"
 	codeDownloadClientCheckFailed = "download_client_check_failed"
 	codeDownloadClientChanged     = "download_client_changed"
 	codeModuleSwitchedAgain       = "module_switched_again"

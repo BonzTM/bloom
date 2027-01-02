@@ -1,0 +1,378 @@
+//go:build runtime
+
+package runtime_test
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BonzTM/bloom/test/runtime/harness"
+	"github.com/BonzTM/bloom/test/runtime/records"
+	"github.com/BonzTM/bloom/test/runtime/standin"
+)
+
+// searchChecks run one after the other on the same installation (spec 0004).
+var searchChecks = []struct {
+	name string
+	run  func(context.Context, *testing.T, *searchSite)
+}{
+	{"different-sites", checkSearchAtDifferentSites},
+	{"accounts", checkSearchesOfAccounts},
+	{"daily-limit", checkSearchLimit},
+	{"module-off", checkModuleOffDuringSearches},
+	{"dead-process", checkSearchOfDeadProcess},
+	{"a-day-later", checkSearchADayLater},
+}
+
+// searchSite has a second process on the same database, and people who may search.
+type searchSite struct {
+	*site
+
+	second *harness.Bloom
+	ids    map[string]string // of the sites, by name
+	people []string          // names of accounts with only releases.search
+}
+
+func TestSearches(t *testing.T) {
+	if *older != "" {
+		return // TestUpgrade is the one that runs.
+	}
+	t.Parallel()
+	ctx := expect(t, len(searchChecks)*len(strings.Split(*engines, ",")), 12*time.Minute)
+	for engine := range strings.SplitSeq(*engines, ",") {
+		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
+			s := newSearchSite(ctx, t, engine)
+			for _, check := range searchChecks {
+				t.Run(check.name, func(t *testing.T) {
+					t.Cleanup(func() { record(t, s.evidence) })
+					check.run(ctx, t, s)
+				})
+			}
+		})
+	}
+}
+
+func newSearchSite(ctx context.Context, t *testing.T, engine string) *searchSite {
+	t.Helper()
+	s := &searchSite{site: newSite(ctx, t, engine, engine+"-searches", *binary), ids: map[string]string{}}
+	s.switchModule(ctx, t, "indexers", true)
+	for name, path := range map[string]string{"Three": "/three", "Empty": "/empty", "Broken": "/broken", "Silent": "/silent"} {
+		var saved indexerSite
+		s.do(ctx, t, http.StatusCreated, "search-site-"+name, http.MethodPost, "/indexers/sites", s.newIndexer(name, "newznab", path+"/api", standin.IndexerKey), &saved)
+		s.ids[name] = saved.ID
+	}
+	var role struct{ ID string }
+	s.do(ctx, t, http.StatusCreated, "search-role", http.MethodPost, "/roles", object{"name": "searchers", "permissions": []string{"releases.search"}}, &role)
+	for _, name := range []string{"searcher-one", "searcher-two", "searcher-three", "searcher-four"} {
+		s.do(ctx, t, http.StatusCreated, "search-"+name, http.MethodPost, "/accounts", object{"username": name, "password": memberPassword, "role_ids": []string{role.ID}}, nil)
+		s.people = append(s.people, name)
+	}
+	var err error
+	if s.second, err = s.bloom.Beside(ctx, s.database); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.second.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.second.Stop(); err != nil {
+			t.Error(err)
+		}
+	})
+	time.Sleep(3 * time.Second) // until the second process works for the module
+	s.indexer.Trouble(true)
+	return s
+}
+
+type releaseSearch struct {
+	ID       string
+	Finished bool
+	Found    int
+	Sites    []struct {
+		Name, State, From, Reason string
+		Found                     int
+		Until                     time.Time
+	}
+}
+
+func (r releaseSearch) state(name string) string {
+	for _, site := range r.Sites {
+		if site.Name == name {
+			return strings.TrimSpace(site.From + " " + site.State + " " + site.Reason)
+		}
+	}
+	return ""
+}
+
+// person signs in at one of the processes.
+func (s *searchSite) person(ctx context.Context, t *testing.T, at *harness.Bloom, name string) *harness.Client {
+	t.Helper()
+	client, err := at.SignIn(ctx, name, memberPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func (s *searchSite) search(ctx context.Context, t *testing.T, client *harness.Client) releaseSearch {
+	t.Helper()
+	var search releaseSearch
+	if err := client.Expect(ctx, http.StatusAccepted, "search-start", http.MethodPost, "/indexers/searches", object{"kind": "text", "text": "ubuntu"}, &search); err != nil {
+		t.Fatal(err)
+	}
+	return search
+}
+
+func (s *searchSite) look(ctx context.Context, t *testing.T, client *harness.Client, id string) releaseSearch {
+	t.Helper()
+	var search releaseSearch
+	if err := client.Expect(ctx, http.StatusOK, "search", http.MethodGet, "/indexers/searches/"+id, nil, &search); err != nil {
+		t.Fatal(err)
+	}
+	return search
+}
+
+// until looks each half second until the search is as wanted, and returns how long that took.
+func (s *searchSite) until(ctx context.Context, t *testing.T, client *harness.Client, id, what string, done func(releaseSearch) bool) releaseSearch {
+	t.Helper()
+	var search releaseSearch
+	s.wait(ctx, t, shortPass, what, func(context.Context) error {
+		if search = s.look(ctx, t, client, id); !done(search) {
+			return fmt.Errorf("the search is %+v", search)
+		}
+		return nil
+	})
+	return search
+}
+
+// searchCalls are the calls of searches at the site with three results. The light check is none.
+func (s *searchSite) searchCalls(since time.Time) []standin.Call {
+	return slices.DeleteFunc(s.indexer.Calls("", "/three"), func(call standin.Call) bool {
+		return call.At.Before(since) || !strings.Contains(call.Query, "t=search")
+	})
+}
+
+// onlySites turns every other site off.
+func (s *searchSite) onlySites(ctx context.Context, t *testing.T, names ...string) {
+	t.Helper()
+	for name, id := range s.ids {
+		s.do(ctx, t, http.StatusOK, "search-switch-"+name, http.MethodPut, "/indexers/sites/"+id+"/enabled", object{"enabled": slices.Contains(names, name)}, nil)
+	}
+}
+
+// forgiven ends the waits of all sites, so that each check starts alike.
+func (s *searchSite) forgiven(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, "UPDATE indexer_sites SET failures = 0, failed_since = NULL, failure_reason = '', wait_until = NULL"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// checkSearchAtDifferentSites: IX-5 in the API.
+func checkSearchAtDifferentSites(ctx context.Context, t *testing.T, s *searchSite) {
+	t.Helper()
+	person := s.person(ctx, t, s.bloom, s.people[0])
+	began := time.Now()
+	id := s.search(ctx, t, person).ID
+	s.until(ctx, t, person, id, "the good site shows its results", func(search releaseSearch) bool { return search.state("Three") == "site done" && search.Found == 3 })
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("the 3 results showed after %s, want 5 seconds", took)
+	}
+	search := s.until(ctx, t, person, id, "the search is finished", func(search releaseSearch) bool { return search.Finished })
+	for name, want := range map[string]string{"Three": "site done", "Empty": "site done", "Broken": "site failed unavailable", "Silent": "site failed timeout"} {
+		if got := search.state(name); got != want {
+			t.Errorf("%s shows %q, want %q", name, got, want)
+		}
+	}
+	if took := time.Since(began); took > 31*time.Second {
+		t.Errorf("the search ended after %s, want 30 seconds", took)
+	}
+	var page struct {
+		Items []struct{ ID, Title string }
+	}
+	if err := person.Expect(ctx, http.StatusOK, "search-results", http.MethodGet, "/indexers/searches/"+id+"/results", nil, &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 3 || page.Items[0].Title != "Release 3" || page.Items[2].Title != "Release 1" {
+		t.Errorf("the results are %+v, want the newest first", page.Items)
+	}
+	for table, content := range s.snapshot(ctx, t) { // IX-11: each link and each ID of the three has the key.
+		for _, row := range content.Rows {
+			for column, value := range row {
+				if strings.Contains(value, standin.IndexerKey) {
+					t.Errorf("%s.%s has the key", table, column)
+				}
+			}
+		}
+	}
+	s.forgiven(ctx, t)
+}
+
+// checkSearchesOfAccounts: a member may not search, and nobody sees the search of another.
+func checkSearchesOfAccounts(ctx context.Context, t *testing.T, s *searchSite) {
+	t.Helper()
+	s.onlySites(ctx, t, "Three")
+	before := len(s.searchCalls(time.Time{}))
+	if status, refused := s.answer(ctx, t, s.member, http.MethodPost, "/indexers/searches", object{"kind": "text", "text": "x"}); status != http.StatusForbidden || len(s.searchCalls(time.Time{})) != before {
+		t.Errorf("a member searches: %d %+v", status, refused)
+	}
+	id := s.search(ctx, t, s.person(ctx, t, s.bloom, s.people[0])).ID
+	for _, path := range []string{"/indexers/searches/" + id, "/indexers/searches/" + id + "/results"} {
+		if status, refused := s.answer(ctx, t, s.api, http.MethodGet, path, nil); status != http.StatusNotFound || refused.Code != "not_found" {
+			t.Errorf("the owner reads the search of somebody else: %d %+v", status, refused)
+		}
+	}
+}
+
+// checkSearchLimit: IX-7 for searches, with ten at once in two processes.
+func checkSearchLimit(ctx context.Context, t *testing.T, s *searchSite) {
+	t.Helper()
+	change := s.newIndexer("Three", "newznab", "/three/api", "")
+	change["searches_per_day"], change["revision"] = 5, 1
+	s.do(ctx, t, http.StatusOK, "search-limit", http.MethodPut, "/indexers/sites/"+s.ids["Three"], change, nil)
+	if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, "DELETE FROM indexer_site_uses"); err != nil { // those of the checks before
+		t.Fatal(err)
+	}
+	began := time.Now()
+	type started struct {
+		client *harness.Client
+		id     string
+	}
+	searches := make([]started, 0, 10)
+	for index := range 10 {
+		process := []*harness.Bloom{s.bloom, s.second}[index%2]
+		client := s.person(ctx, t, process, s.people[index%4])
+		searches = append(searches, started{client, s.search(ctx, t, client).ID})
+	}
+	states := map[string]int{}
+	for _, one := range searches {
+		search := s.until(ctx, t, one.client, one.id, "a search is finished", func(search releaseSearch) bool { return search.Finished })
+		states[search.state("Three")]++
+		if until := search.Sites[0].Until; search.state("Three") == "bloom daily_limit" && until.Sub(began).Round(time.Hour) != 24*time.Hour {
+			t.Errorf("the limit ends at %s", until)
+		}
+	}
+	calls := s.searchCalls(began)
+	if len(calls) != 5 || states["site done"] != 5 || states["bloom daily_limit"] != 5 {
+		t.Errorf("10 searches made %d calls, and ended as %v", len(calls), states)
+	}
+	for index := 1; index < len(calls); index++ {
+		if gap := calls[index].At.Sub(calls[index-1].At); gap < 1900*time.Millisecond { // the stand-in and Bloom note different moments
+			t.Errorf("call %d came %s after the one before", index, gap)
+		}
+	}
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.bloom.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(3 * time.Second)
+	person := s.person(ctx, t, s.bloom, s.people[0])
+	search := s.until(ctx, t, person, s.search(ctx, t, person).ID, "a search after the restart", func(search releaseSearch) bool { return search.Finished })
+	if got := search.state("Three"); got != "bloom daily_limit" || len(s.searchCalls(began)) != 5 {
+		t.Errorf("after a restart the site shows %q", got)
+	}
+	change["searches_per_day"], change["revision"] = nil, 2
+	s.do(ctx, t, http.StatusOK, "search-no-limit", http.MethodPut, "/indexers/sites/"+s.ids["Three"], change, nil)
+}
+
+// checkModuleOffDuringSearches: IX-2.
+func checkModuleOffDuringSearches(ctx context.Context, t *testing.T, s *searchSite) {
+	t.Helper()
+	s.onlySites(ctx, t, "Three", "Silent")
+	s.forgiven(ctx, t)
+	ids := map[*harness.Bloom]string{}
+	for _, process := range []*harness.Bloom{s.bloom, s.second} {
+		person := s.person(ctx, t, process, s.people[1])
+		ids[process] = s.search(ctx, t, person).ID
+		s.until(ctx, t, person, ids[process], "the good site is done", func(search releaseSearch) bool { return search.state("Three") == "site done" })
+	}
+	s.switchModule(ctx, t, "indexers", false)
+	answered := time.Now()
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.bloom.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(15 * time.Second)
+	if calls := slices.DeleteFunc(s.indexer.Calls("", ""), func(call standin.Call) bool { return call.At.Before(answered) }); len(calls) != 0 {
+		t.Errorf("the sites got %d calls after the off", len(calls))
+	}
+	s.switchModule(ctx, t, "indexers", true)
+	on := time.Now()
+	person := s.person(ctx, t, s.bloom, s.people[1])
+	for _, id := range ids {
+		// A process that stops stores the end of its search first, so nobody waits for the 40 seconds.
+		if search := s.look(ctx, t, person, id); search.state("Three") != "site done" || search.state("Silent") != "bloom stopped" || search.Found != 3 {
+			t.Errorf("after the on the search is %+v", search)
+		}
+	}
+	time.Sleep(5 * time.Second)
+	if calls := len(s.searchCalls(on)); calls != 0 {
+		t.Errorf("the searches ran again with %d calls", calls)
+	}
+}
+
+// checkSearchOfDeadProcess: the other process says that the search stopped.
+func checkSearchOfDeadProcess(ctx context.Context, t *testing.T, s *searchSite) {
+	t.Helper()
+	s.forgiven(ctx, t)
+	id := s.search(ctx, t, s.person(ctx, t, s.second, s.people[2])).ID
+	if err := s.second.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.second.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	person := s.person(ctx, t, s.bloom, s.people[2])
+	if got := s.look(ctx, t, person, id).state("Silent"); got != "bloom searching" {
+		t.Errorf("before the end of its time the site shows %q", got)
+	}
+	began := time.Now()
+	s.wait(ctx, t, minutePass, "the search stopped", func(context.Context) error {
+		if search := s.look(ctx, t, person, id); search.state("Silent") != "bloom stopped" {
+			return fmt.Errorf("it is %+v", search)
+		}
+		return nil
+	})
+	if took := time.Since(began); took > 42*time.Second {
+		t.Errorf("it stopped after %s", took)
+	}
+}
+
+// checkSearchADayLater: the results are gone, and Bloom says why.
+func checkSearchADayLater(ctx context.Context, t *testing.T, s *searchSite) {
+	t.Helper()
+	s.onlySites(ctx, t, "Three")
+	person := s.person(ctx, t, s.bloom, s.people[3])
+	id := s.search(ctx, t, person).ID
+	s.until(ctx, t, person, id, "the search is finished", func(search releaseSearch) bool { return search.Finished })
+	yesterday := time.Now().Add(-25 * time.Hour).UTC().Format("2006-01-02T15:04:05.000000Z")
+	if changed, err := records.Exec(ctx, s.database.Driver, s.database.DSN, "UPDATE release_searches SET created_at = '"+yesterday+"' WHERE id = '"+id+"'"); err != nil || changed != 1 {
+		t.Fatalf("moved %d searches, %v", changed, err)
+	}
+	if status, refused := s.answer(ctx, t, person, http.MethodGet, "/indexers/searches/"+id, nil); status != http.StatusGone || refused.Code != "search_expired" {
+		t.Errorf("a day later: %d %+v", status, refused)
+	}
+	if err := s.bloom.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.bloom.Start(ctx, *binary); err != nil {
+		t.Fatal(err)
+	}
+	s.wait(ctx, t, shortPass, "the old results are removed", func(ctx context.Context) error {
+		now := s.snapshot(ctx, t)
+		if left, search := find(now["release_results"], "search_id", id), find(now["release_searches"], "id", id); left != nil || search == nil || text(search["query"]) != "{}" {
+			return fmt.Errorf("a result is %v, and the search %v", left, search)
+		}
+		return nil
+	})
+}

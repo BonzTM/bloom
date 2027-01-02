@@ -101,6 +101,10 @@ var laterRecords = []string{
 		'2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z',
 		4, 2, '2026-03-04T05:06:07.000000Z', 'host_not_allowed', 'files.test', '2026-03-04T05:07:07.000000Z', '2026-03-04T05:08:07.000000Z')`,
 	`INSERT INTO indexer_site_uses (id, site_id, kind, used_at) VALUES ('00000000-0000-4000-8000-0000000000ef', '00000000-0000-4000-8000-0000000000ee', 'search', '2026-03-04T05:06:07.000000Z')`,
+	`INSERT INTO release_searches (id, account_id, query, created_at, ends_at)
+		SELECT '00000000-0000-4000-8000-0000000000f0', id, '{"Kind":"text","Text":"Zoë"}', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:47.000000Z' FROM accounts LIMIT 1`,
+	`INSERT INTO release_search_sites (search_id, position, site_id, site_name, state, reason, host, until_at, found, skipped)
+		VALUES ('00000000-0000-4000-8000-0000000000f0', 0, '00000000-0000-4000-8000-0000000000ee', 'Site "A"', 'waits', 'limited', 'files.test', '2026-03-04T06:06:07.000000Z', 1, '{"no_link":2}')`,
 	`INSERT INTO module_switches (name, is_on, change_number, changed_at) VALUES ('later', TRUE, 3, '2026-03-04T05:06:07.000000Z')`,
 	`INSERT INTO notification_messages (id, channel_id, channel_kind, event_type, payload_json, status, next_attempt_at, created_at, updated_at)
 		SELECT '00000000-0000-4000-8000-0000000000aa', id, kind, 'created', '{}', 'failed', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.000000Z'
@@ -143,6 +147,12 @@ func (s *site) addLaterRecords(ctx context.Context, t *testing.T) {
 	if _, err := pool.ExecContext(ctx, `INSERT INTO api_keys (id, account_id, name, key_hash, created_at)
 		SELECT '00000000-0000-4000-8000-0000000000dd', id, 'Nightly', $1, '2026-03-04T05:06:07.000000Z' FROM accounts LIMIT 1 ON CONFLICT DO NOTHING`,
 		make([]byte, 32)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, `INSERT INTO release_results (search_id, number, site_id, site_name, protocol, title, size, published_at, categories, seeders, peers, fingerprint, sealed, found_at)
+		VALUES ('00000000-0000-4000-8000-0000000000f0', 0, '00000000-0000-4000-8000-0000000000ee', 'Site "A"', 'torznab', 'Zoë', 5000000000, '0001-01-01T00:00:00.000000Z', '[2000]', 3, NULL,
+		$1, $2, '2026-03-04T05:06:07.000000Z') ON CONFLICT DO NOTHING`,
+		[]byte("print"), []byte{0, 1, 255}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.ExecContext(ctx, `INSERT INTO definitions (set_id, site_id, format, content, problem)

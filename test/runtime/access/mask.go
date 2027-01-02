@@ -141,6 +141,9 @@ func (m *masker) mask(text string) string {
 func (m *masker) value(kind, text string) string {
 	value := canonical(text)
 	if m.known[value] {
+		if m.rough && kind == "bytes" {
+			return "<bytes>"
+		}
 		return value
 	}
 	if name := m.times[value]; name != "" {

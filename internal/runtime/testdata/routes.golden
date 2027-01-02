@@ -51,6 +51,9 @@ GET /api/v1/indexers/definitions access=permission permission=admin.settings als
 POST /api/v1/indexers/definitions/retry access=permission permission=admin.settings also= any=[] authRequired
 PUT /api/v1/indexers/definitions/set access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
 PUT /api/v1/indexers/definitions/source access=permission permission=admin.settings also= any=[] authRequired
+POST /api/v1/indexers/searches access=permission permission=releases.search also= any=[] authRequired
+GET /api/v1/indexers/searches/{id} access=permission permission=releases.search also= any=[] authRequired
+GET /api/v1/indexers/searches/{id}/results access=permission permission=releases.search also= any=[] authRequired
 GET /api/v1/indexers/sites access=permission permission=admin.settings also= any=[] authRequired
 POST /api/v1/indexers/sites access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
 PUT /api/v1/indexers/sites/{id} access=permission permission=admin.settings also= any=[] authRequired streaming passiveSession
@@ -89,7 +92,7 @@ PUT /api/v1/me/password access=permission permission=account.manage.own also= an
 GET /api/v1/me/sessions access=permission permission=account.manage.own also= any=[] authRequired
 DELETE /api/v1/me/sessions access=permission permission=account.manage.own also= any=[] authRequired sessionOnly
 DELETE /api/v1/me/sessions/{id} access=permission permission=account.manage.own also= any=[] authRequired sessionOnly
-GET /api/v1/me/signup-help access=permission permission= also= any=[users.read users.invite users.manage requests.read.own requests.create requests.approve requests.auto_approve reports.manage stats.read.own stats.read.all admin.settings admin.roles admin.backup notifications.manage.own account.manage.own api_keys.manage.own] authRequired
+GET /api/v1/me/signup-help access=permission permission= also= any=[users.read users.invite users.manage requests.read.own requests.create requests.approve requests.auto_approve reports.manage stats.read.own stats.read.all admin.settings admin.roles admin.backup releases.search notifications.manage.own account.manage.own api_keys.manage.own] authRequired
 POST /api/v1/media-servers access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/media-servers access=permission permission=admin.settings also= any=[] authRequired
 GET /api/v1/media-servers/{id} access=permission permission=admin.settings also= any=[] authRequired

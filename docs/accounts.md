@@ -39,6 +39,7 @@ applies to the person's next request.
 | `admin.settings` | change servers, download managers, notifications, and other settings |
 | `admin.roles` | create roles and decide who has them |
 | `admin.backup` | download a backup of everything |
+| `releases.search` | search the indexers for releases |
 | `notifications.manage.own` | choose their notifications and follow titles; comes with `requests.read.own` |
 | `account.manage.own` | change their own password, sessions, and linked media users |
 | `api_keys.manage.own` | create and revoke [API keys](api.md#sign-in), which act as their own account |

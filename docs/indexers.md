@@ -1,9 +1,9 @@
 # Indexers
 
 Indexers are sites that list releases. Bloom keeps the ones that you have an account with, and
-checks that they work. It does not search them for releases yet.
+checks that they work. The search for releases works [through the API](api.md#search-for-releases), and has no page yet.
 
-You need `admin.settings` for everything on this page.
+You need `admin.settings` for everything on this page, and `releases.search` to search.
 
 ## Turn it on
 
@@ -36,7 +36,9 @@ until somebody searches. This can take 30 seconds. A site that does not pass is 
 | the site sends Bloom to another host | choose **Allow**, when you trust that host |
 
 - **Limits.** Enter how many searches, and how many downloaded files, the site allows in 24 hours.
-  Empty means no limit. Bloom stores them now, and will keep to them once it searches.
+  Empty means no limit. At the limit, Bloom makes no more such calls until the oldest one is 24
+  hours ago, and a search still shows the results of the other sites. Calls of other programs with
+  the same account are not in this count.
 - **Other allowed hosts.** Some sites keep their files at another host. It never gets the API key.
   When a site failed for such a host and you allow it, Bloom checks the site at once.
   Bloom does not follow a site to another address in a private network.

@@ -53,6 +53,8 @@ const DESCRIPTIONS: Readonly<Record<KnownPermission, string>> = {
   "admin.roles": "Create roles and decide who holds them.",
   "admin.backup":
     "Download a backup of everything. It has names, email addresses, watch history, and password hashes.",
+  "releases.search":
+    "Search the indexers for releases. Each search counts for the limits of the sites.",
   "notifications.manage.own":
     "Choose their own notifications and follow titles.",
   "account.manage.own":

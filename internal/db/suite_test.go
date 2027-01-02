@@ -81,6 +81,7 @@ func runEngineSuite(t *testing.T, pool *sql.DB, driver config.Driver) {
 	runModuleSwitchEngineTests(t, pool, driver)
 	runDownloadClientEngineTests(t, pool, driver)
 	runIndexerSiteEngineTests(t, pool, driver)
+	runReleaseSearchEngineTests(t, pool, driver, store)
 	runAlertEngineTests(t, pool, driver)
 	runMetadataProviderEngineTests(t, pool, driver)
 	runRequestEngineTests(t, pool, driver, store)
@@ -2202,6 +2203,9 @@ func expectedForeignKeys() []string {
 		"problem_report_comments:author_id:accounts:id:SET NULL",
 		"problem_report_comments:report_id:problem_reports:id:CASCADE",
 		"problem_reports:reporter_id:accounts:id:CASCADE",
+		"release_results:search_id:release_searches:id:CASCADE",
+		"release_search_sites:search_id:release_searches:id:CASCADE",
+		"release_searches:account_id:accounts:id:CASCADE",
 		"request_profile_tags:profile_id:request_profiles:id:CASCADE",
 		"request_seasons:request_id:requests:id:CASCADE",
 		"requests:decided_by_account_id:accounts:id:RESTRICT",

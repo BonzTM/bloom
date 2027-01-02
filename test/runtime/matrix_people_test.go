@@ -182,12 +182,14 @@ func waitingBackup() []string {
 // the records from before it.
 func (s *matrixSite) startQuietly(ctx context.Context, t *testing.T) {
 	t.Helper()
-	// A stop during a delivery leaves the message claimed for longer than settled waits.
-	s.wait(ctx, t, shortPass, "every message is sent", func(ctx context.Context) error {
-		if unsent := unsentMessages(s.snapshot(ctx, t)); unsent > 0 {
+	// A stop during a delivery leaves the message claimed for longer than settled waits. A
+	// stop during a search ends it without its results.
+	s.wait(ctx, t, shortPass, "every message is sent and every search ended", func(ctx context.Context) error {
+		snapshot := s.snapshot(ctx, t)
+		if unsent := unsentMessages(snapshot); unsent > 0 {
 			return fmt.Errorf("%d messages wait", unsent)
 		}
-		return nil
+		return noSearchRuns(snapshot)
 	})
 	if err := s.bloom.Stop(); err != nil {
 		t.Fatal(err)
@@ -312,10 +314,10 @@ func (s *matrixSite) fillShared(ctx context.Context, t *testing.T) {
 	})
 	s.fillInviting(ctx, t)
 	s.fillSpares(ctx, t)
-	// Everybody makes keys while they hold this role. giveRoles takes it back, and the
-	// keys stay.
+	// Everybody makes keys and a search while they hold this role. giveRoles takes it back,
+	// and the keys and the searches stay.
 	var keys struct{ ID string }
-	s.do(ctx, t, http.StatusCreated, "keys-role", http.MethodPost, "/roles", object{"name": "matrix keys", "permissions": []string{"api_keys.manage.own"}}, &keys)
+	s.do(ctx, t, http.StatusCreated, "keys-role", http.MethodPost, "/roles", object{"name": "matrix keys", "permissions": []string{"api_keys.manage.own", "releases.search"}}, &keys)
 	s.shared["keys role"] = keys.ID
 	s.do(ctx, t, http.StatusOK, "matrix-sign-in", http.MethodPut, "/media-servers/"+s.serverID+"/sign-in", object{"enabled": true, "match_usernames": false}, nil)
 	s.do(ctx, t, http.StatusOK, "matrix-help", http.MethodPut, "/media-servers/"+s.serverID+"/signup-help", object{"text": "How to begin"}, nil)
@@ -455,7 +457,7 @@ var confirmation = regexp.MustCompile(`/confirm-email/([A-Za-z0-9_-]+)`)
 func (s *matrixSite) fillPerson(ctx context.Context, t *testing.T, person string, index int) map[string]string {
 	t.Helper()
 	name, media := username(person), "Media of "+person
-	var account, report, resolved struct{ ID string }
+	var account, report, resolved, search struct{ ID string }
 	s.do(ctx, t, http.StatusCreated, name, http.MethodPost, "/accounts", object{"username": name, "password": memberPassword, "role_ids": []string{memberRole, s.shared["keys role"]}}, &account)
 	mediaID := s.jellyfin.AddUser(media, false)
 	s.do(ctx, t, http.StatusOK, name+"-link", http.MethodPut, "/accounts/"+account.ID+"/media-users/"+s.serverID, object{"media_user_id": mediaID}, nil)
@@ -499,6 +501,7 @@ func (s *matrixSite) fillPerson(ctx context.Context, t *testing.T, person string
 		client.Expect(ctx, http.StatusNoContent, name+"-follow-too", http.MethodPut, "/me/followed-titles/tmdb/"+alsoFollowed, object{"kinds": []string{"movie"}}, nil),
 		client.Expect(ctx, http.StatusCreated, name+"-key", http.MethodPost, "/me/api-keys", object{"name": "Key of " + person}, &key),
 		client.Expect(ctx, http.StatusCreated, name+"-key-too", http.MethodPost, "/me/api-keys", object{"name": "Other key of " + person, "lifetime": "never"}, &keyToo),
+		client.Expect(ctx, http.StatusAccepted, name+"-search", http.MethodPost, "/indexers/searches", object{"kind": "text", "text": "Search of " + person}, &search),
 		client.Expect(ctx, http.StatusOK, name+"-sessions", http.MethodGet, "/me/sessions", nil, &sessions))
 	if err != nil || len(sessions.Items) != 1 {
 		t.Fatalf("%s: %d sessions, want one: %v", person, len(sessions.Items), err)
@@ -508,7 +511,7 @@ func (s *matrixSite) fillPerson(ctx context.Context, t *testing.T, person string
 	return map[string]string{
 		"account": account.ID, "username": name, "session record": storedToken(strings.TrimPrefix(client.Cookie(), "bloom_session=")), "media user": mediaID, "media name": media, "discord": discord, "email": address,
 		"request": asked, "sent request": sent, "closed request": closed, "asked title": strconv.Itoa(askedTitle + index), "removable account": removable,
-		"report": report.ID, "resolved report": resolved.ID, "session": sessions.Items[0].ID,
+		"report": report.ID, "resolved report": resolved.ID, "session": sessions.Items[0].ID, "search": search.ID,
 		"followed title": followed, "key itself": key.Key, "calling key": key.APIKey.ID, "key": keyToo.APIKey.ID, "also followed title": alsoFollowed, "unreported title": strconv.Itoa(freeTitle + index),
 		"email code": s.enterAddress(ctx, t, s.mail, client, "new-"+address, false),
 	}

@@ -9,45 +9,54 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 )
 
-// searchLimit bounds the search at one site with the wait for its turn.
-const searchLimit = 30 * time.Second
+// SiteAnswer is what one site answered, and with which settings.
+type SiteAnswer struct {
+	Site    core.IndexerSite
+	Results core.IndexerResults
+}
 
-// SearchSite searches one stored site. Without a call, the error is ErrIndexerSiteOff,
+// SearchSite searches one stored site until the deadline. Without a call, the error is ErrIndexerSiteOff,
 // ErrIndexerNoSearch, ErrIndexerBusy, or an *IndexerPauseError with its end.
-func (s *Service) SearchSite(ctx context.Context, id string, wanted core.ReleaseQuery) (core.IndexerResults, error) {
+func (s *Service) SearchSite(ctx context.Context, id string, wanted core.ReleaseQuery, deadline time.Time) (SiteAnswer, error) {
 	stored, err := s.Store.GetIndexerSite(ctx, id)
 	if err != nil {
-		return core.IndexerResults{}, err
+		return SiteAnswer{}, err
 	}
 	site := stored.IndexerSite
 	if site.Off {
-		return core.IndexerResults{}, core.ErrIndexerSiteOff
+		return SiteAnswer{}, core.ErrIndexerSiteOff
 	}
 	query, fits := fit(wanted, site.Capabilities)
 	if !fits {
-		return core.IndexerResults{}, core.ErrIndexerNoSearch
+		return SiteAnswer{}, core.ErrIndexerNoSearch
 	}
 	client, err := s.storedClient(stored)
 	if err != nil {
-		return core.IndexerResults{}, err
+		return SiteAnswer{}, err
 	}
 	var results core.IndexerResults
-	err = s.countedCall(ctx, site, core.IndexerUseSearch, func(ctx context.Context) error {
+	err = s.countedCall(ctx, site, core.IndexerUseSearch, deadline, func(ctx context.Context) error {
 		var callErr error
 		results, callErr = client.Search(ctx, query)
+		if callErr == nil {
+			callErr = rightProtocol(results, site.Protocol)
+		}
 		return callErr
 	})
 	if err != nil {
-		return core.IndexerResults{}, s.noteFailure(ctx, site, err)
+		return SiteAnswer{}, s.noteFailure(ctx, site, err)
 	}
-	return results, s.noteAnswer(ctx, site, site.Capabilities)
+	// The answer can have come after the module went off. It counts all the same.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLimit)
+	defer cancel()
+	return SiteAnswer{Site: site, Results: results}, s.noteAnswer(ctx, site, site.Capabilities)
 }
 
-// countedCall makes one call that counts for a daily limit, within searchLimit.
+// countedCall makes one call that counts for a daily limit, and ends at the deadline.
 func (s *Service) countedCall(
-	ctx context.Context, site core.IndexerSite, kind core.IndexerUseKind, call func(context.Context) error,
+	ctx context.Context, site core.IndexerSite, kind core.IndexerUseKind, deadline time.Time, call func(context.Context) error,
 ) error {
-	limited, cancel := context.WithTimeout(ctx, searchLimit)
+	limited, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	if err := s.mayAsk(limited, site, kind); err != nil { // also without a turn
 		return err

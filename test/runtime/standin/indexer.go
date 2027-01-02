@@ -14,14 +14,15 @@ const IndexerKey = "stand-in-indexer-key-7f3a"
 // Indexer has several sites that list releases, each below its own path: /newznab,
 // /torznab, /empty without any release, /page with a web page, and /moved, which sends
 // every call to a host that nobody allowed. As most real sites, they tell what they offer without a key.
-// /busy and /picky work until Trouble.
+// /three has three results. /busy, /picky, /broken, and /silent work until Trouble.
 type Indexer struct {
 	*Server
 
 	trouble atomic.Bool
 }
 
-// Trouble makes /busy ask for a wait of 10 minutes, and /picky refuse its key, or ends both.
+// Trouble makes /busy ask for a wait of 10 minutes, /picky refuse its key, /broken fail, and
+// /silent give no answer, or ends all that.
 func (i *Indexer) Trouble(on bool) { i.trouble.Store(on) }
 
 // NewIndexer starts the sites.
@@ -54,6 +55,24 @@ func NewIndexer(ctx context.Context, host string) (*Indexer, error) {
 		}
 		answerIndexer(w, r, usenet)
 	})
+	for _, path := range []string{"broken", "silent"} {
+		mux.HandleFunc("GET /"+path+"/api", func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case !sites.trouble.Load():
+				answerIndexer(w, r, usenet)
+			case path == "silent":
+				<-r.Context().Done()
+			default:
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+		})
+	}
+	var three strings.Builder
+	for number := 1; number <= 3; number++ {
+		fmt.Fprintf(&three, `<item><title>Release %[1]d</title><guid>%[1]d?apikey=%[2]s</guid><pubDate>Fri, 0%[1]d Jan 2027 12:00:00 +0000</pubDate>`+
+			`<link>http://files.test/%[1]d?apikey=%[2]s</link><enclosure url="http://files.test/%[1]d?apikey=%[2]s" length="1000" type="application/x-nzb"/></item>`, number, IndexerKey)
+	}
+	mux.HandleFunc("GET /three/api", func(w http.ResponseWriter, r *http.Request) { answerIndexer(w, r, three.String()) })
 	server, err := serve(ctx, host, mux)
 	if err != nil {
 		return nil, err

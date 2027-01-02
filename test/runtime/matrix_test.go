@@ -203,8 +203,10 @@ func (s *matrixSite) askEachWay(ctx context.Context, t *testing.T, person, targe
 		contentType = "application/zip"
 	}
 	var first access.Outcome
+	// One begin for all ways. Otherwise a record that turns two minutes old in between differs.
+	began := time.Now()
 	for index, client := range s.clients[person] {
-		outcome := s.askOnce(ctx, t, s.namesFor(person), func() (int, []byte, error) {
+		outcome := s.askOnce(ctx, t, s.namesFor(person), began, func() (int, []byte, error) {
 			if target == "valid sign-in" {
 				return client.FinishElsewhere(ctx)
 			}
@@ -252,10 +254,10 @@ func (s *matrixSite) namesFor(person string) access.Names {
 
 // askOnce sends one call, reads what it changed from the database and from the
 // stand-ins, and brings everything back.
-func (s *matrixSite) askOnce(ctx context.Context, t *testing.T, names access.Names, send func() (int, []byte, error), reads, twoSteps bool) access.Outcome {
+func (s *matrixSite) askOnce(ctx context.Context, t *testing.T, names access.Names, began time.Time, send func() (int, []byte, error), reads, twoSteps bool) access.Outcome {
 	t.Helper()
 	s.outsideCalls(s.heard)
-	result := access.Result{Began: time.Now()}
+	result := access.Result{Began: began}
 	var err error
 	if result.Status, result.Body, err = send(); err != nil {
 		t.Fatal(err)
@@ -409,9 +411,21 @@ func (s *matrixSite) settled(ctx context.Context, t *testing.T) records.Snapshot
 	}
 }
 
+func noSearchRuns(snapshot records.Snapshot) error {
+	for _, row := range snapshot["release_search_sites"].Rows {
+		if text(row["state"]) == "searching" {
+			return errors.New("a search has not ended")
+		}
+	}
+	return nil
+}
+
 func unfinished(snapshot records.Snapshot) error {
 	if underWay(snapshot) || unsentMessages(snapshot) > 0 {
 		return errors.New("a message waits for its channel")
+	}
+	if err := noSearchRuns(snapshot); err != nil {
+		return err
 	}
 	waiting := map[string][]string{"requests": {"approved"}, "library_syncs": {"pending", "running"}}
 	for table, states := range waiting {

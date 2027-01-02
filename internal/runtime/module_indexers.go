@@ -22,6 +22,8 @@ type indexersParts struct {
 	sites       *indexer.Service
 	loader      *sets.Loader
 	definitions *sets.Manager
+	// searches use the sites.
+	searches *indexer.Searches
 }
 
 // indexersModule keeps the sites that an operator adds, and searches them (spec 0004).
@@ -29,15 +31,17 @@ type indexersParts struct {
 func indexersModule(parts indexersParts) module {
 	return module{
 		name: moduleIndexers, gate: parts.gate, routes: httpapi.IndexersRoutes(),
+		permissions: []core.Permission{core.PermissionReleasesSearch},
 		workers: []worker{
 			{name: "indexer sites", run: parts.sites.Run},
+			{name: "release searches", run: parts.searches.Run},
 			{name: "definition sets", run: parts.loader.Run},
 		},
 	}
 }
 
 func (p indexersParts) addHandlers(deps *httpapi.Deps) {
-	deps.IndexerSites, deps.DefinitionSets = p.sites, p.definitions
+	deps.IndexerSites, deps.DefinitionSets, deps.ReleaseSearches = p.sites, p.definitions, p.searches
 }
 
 func wireIndexers(
@@ -63,7 +67,8 @@ func wireIndexers(
 	if err != nil {
 		return indexersParts{}, err
 	}
-	return indexersParts{gate: gate, sites: sites, loader: loader, definitions: definitions}, nil
+	searches, err := wireReleaseSearches(pool, cfg, sites)
+	return indexersParts{gate: gate, sites: sites, loader: loader, definitions: definitions, searches: searches}, err
 }
 
 // buildDefinitions keeps the definitions of sites without an API (spec 0007).
@@ -83,6 +88,22 @@ func buildDefinitions(
 		return nil, nil, fmt.Errorf("build definition manager: %w", err)
 	}
 	return loader, manager, nil
+}
+
+func wireReleaseSearches(pool *sql.DB, cfg config.Config, sites *indexer.Service) (*indexer.Searches, error) {
+	store, err := db.NewReleaseSearchStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build release search store: %w", err)
+	}
+	fingerprint, err := secrets.NewFingerprint(cfg.SecretKey.Bytes(), "release")
+	if err != nil {
+		return nil, fmt.Errorf("build release fingerprint: %w", err)
+	}
+	searches, err := indexer.NewSearches(sites, store, fingerprint)
+	if err != nil {
+		return nil, fmt.Errorf("build release searches: %w", err)
+	}
+	return searches, nil
 }
 
 // switchedAt is when somebody last switched a module, or the zero time.
