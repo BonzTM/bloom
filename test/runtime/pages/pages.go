@@ -145,12 +145,7 @@ var Routes = map[string]Read{
 // cannot stay unread without a reason.
 func CheckRoutes(table []byte) error {
 	known, missing := maps.Clone(Routes), []string{}
-	for line := range strings.Lines(string(table)) {
-		fields := strings.Fields(line)
-		if len(fields) < 2 || fields[0] != "GET" {
-			continue
-		}
-		route := strings.TrimPrefix(fields[1], "/api/v1")
+	for _, route := range getRoutes(table) {
 		if read, ok := known[route]; !ok || (read.Path == "") == (read.Reason == "") {
 			missing = append(missing, route)
 		}
@@ -164,6 +159,17 @@ func CheckRoutes(table []byte) error {
 			missing, slices.Sorted(maps.Keys(known)))
 	}
 	return nil
+}
+
+// getRoutes returns the GET routes of the route table, without "/api/v1".
+func getRoutes(table []byte) []string {
+	var routes []string
+	for line := range strings.Lines(string(table)) {
+		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "GET" {
+			routes = append(routes, strings.TrimPrefix(fields[1], "/api/v1"))
+		}
+	}
+	return routes
 }
 
 var (

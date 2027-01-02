@@ -58,8 +58,8 @@ type rollback struct {
 	key       string         // An API key of the newer version.
 	before    records.Snapshot
 	source    *definitionSource
-	backups   string // The directory for the scheduled ones.
-	search    string // A finished search of the newer version.
+	backups   string        // The directory for the scheduled ones.
+	search    releaseSearch // A finished search of the newer version.
 	// backAt is when the older version started again.
 	backAt time.Time
 	// forwardAt is when the newer version started once more.
@@ -89,6 +89,7 @@ func TestRollback(t *testing.T) {
 			s.addIndexer(ctx, t, "New site")
 			s.leaveSiteOff(ctx, t)
 			s.definitionsLoaded(ctx, t)
+			s.leaveSearchers(ctx, t)
 			state.search = s.leaveSearch(ctx, t)
 			s.switchModule(ctx, t, "downloaders", true)
 			s.addClient(ctx, t, "New client")

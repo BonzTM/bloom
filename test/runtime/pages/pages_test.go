@@ -36,6 +36,26 @@ func TestEveryRouteIsReadOrHasAReason(t *testing.T) {
 	}
 }
 
+func TestEveryRouteWithAnIDHasAnExample(t *testing.T) {
+	table := string(read(t, "internal/runtime/testdata/routes.golden"))
+	if err := CheckExamples([]byte(table)); err != nil {
+		t.Error(err)
+	}
+	const one, list = "GET /api/v1/things/{id} access=public\n", "GET /api/v1/things access=public\n"
+	if err := CheckExamples([]byte(table + one)); err == nil || !strings.Contains(err.Error(), `"/things/{id}"`) {
+		t.Errorf("a route whose records nobody lists: %v", err)
+	}
+	if err := CheckExamples([]byte(table + one + list)); err != nil {
+		t.Errorf("the same route with its list: %v", err)
+	}
+	if err := CheckExamples([]byte(table + "DELETE /api/v1/other/{id} access=public\n")); err != nil {
+		t.Errorf("a route that changes something: %v", err)
+	}
+	if CheckExamples(nil) == nil {
+		t.Error("no table is accepted")
+	}
+}
+
 // Every link of the menu leads to an address that the router has.
 func TestWebAddressesHaveTheMenu(t *testing.T) {
 	addresses, err := Web(read(t, "web/src/app/router.tsx"))

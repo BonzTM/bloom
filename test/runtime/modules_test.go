@@ -121,9 +121,9 @@ func checkIndexersAfterReturn(ctx context.Context, t *testing.T, s *site, state 
 		t.Errorf("the site was stored: %t, and the older version called it: %t", before != nil, onOlder)
 	}
 	var search releaseSearch
-	s.do(ctx, t, http.StatusOK, "search-after-return", http.MethodGet, "/indexers/searches/"+state.search, nil, &search)
-	if search.state("New site") != "site done" || search.Found != 1 {
-		t.Errorf("the search of before the step back is %+v", search)
+	s.do(ctx, t, http.StatusOK, "search-after-return", http.MethodGet, "/indexers/searches/"+state.search.ID, nil, &search)
+	if search.state("New site") != "site done" || search.Found == 0 || search.Found != state.search.Found {
+		t.Errorf("the search of before the step back was %+v, and is now %+v", state.search, search)
 	}
 	var roles struct {
 		Items []struct {
@@ -152,10 +152,15 @@ func (s *site) leaveSiteOff(ctx context.Context, t *testing.T) {
 	s.do(ctx, t, http.StatusOK, "indexer-off-switch", http.MethodPut, "/indexers/sites/"+saved.ID+"/enabled", object{"enabled": false}, nil)
 }
 
-// leaveSearch does a search as the owner, and makes a role that may search.
-func (s *site) leaveSearch(ctx context.Context, t *testing.T) string {
+// leaveSearchers makes a role with a permission that an older version can be without.
+func (s *site) leaveSearchers(ctx context.Context, t *testing.T) {
 	t.Helper()
 	s.do(ctx, t, http.StatusCreated, "role-searchers", http.MethodPost, "/roles", object{"name": "Searchers", "permissions": []string{"releases.search"}}, nil)
+}
+
+// leaveSearch does a search as the owner.
+func (s *site) leaveSearch(ctx context.Context, t *testing.T) releaseSearch {
+	t.Helper()
 	var search releaseSearch
 	s.do(ctx, t, http.StatusAccepted, "search-left", http.MethodPost, "/indexers/searches", object{"kind": "text", "text": "ubuntu"}, &search)
 	s.wait(ctx, t, shortPass, "the search is finished", func(context.Context) error {
@@ -164,5 +169,5 @@ func (s *site) leaveSearch(ctx context.Context, t *testing.T) string {
 		}
 		return nil
 	})
-	return search.ID
+	return search
 }

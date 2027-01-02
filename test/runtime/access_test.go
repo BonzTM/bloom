@@ -22,6 +22,7 @@ import (
 
 	"github.com/BonzTM/bloom/test/runtime/access"
 	"github.com/BonzTM/bloom/test/runtime/harness"
+	"github.com/BonzTM/bloom/test/runtime/pages"
 	"github.com/BonzTM/bloom/test/runtime/standin"
 )
 
@@ -274,10 +275,14 @@ func (s *site) probeOlder(ctx context.Context, t *testing.T) *routeProbe {
 	if err != nil {
 		t.Fatal(err)
 	}
-	probe := &routeProbe{}
+	probe, excuses := &routeProbe{}, maps.Clone(unanswered)
 	for _, match := range routePattern.FindAllStringSubmatch(string(source), -1) {
-		method := strings.ToUpper(match[1])
-		probe.routes = append(probe.routes, [2]string{method, s.realPath(ctx, t, method, strings.TrimPrefix(match[2], "/api/v1"))})
+		method, route := strings.ToUpper(match[1]), strings.TrimPrefix(match[2], "/api/v1")
+		path := s.realPath(ctx, t, method, route)
+		if reason := pages.ExampleOf(route).Nobody; method == http.MethodGet && reason != "" {
+			excuses[path] = reason
+		}
+		probe.routes = append(probe.routes, [2]string{method, path})
 	}
 	if len(probe.routes) < 100 {
 		t.Fatalf("found %d routes of the older version, want its complete list", len(probe.routes))
@@ -287,7 +292,7 @@ func (s *site) probeOlder(ctx context.Context, t *testing.T) *routeProbe {
 	probe.people = s.addProbers(ctx, t)
 	probe.answers, probe.fields = s.askAll(ctx, t, probe)
 	for _, route := range probe.routes {
-		_, excused := unanswered[route[1]]
+		_, excused := excuses[route[1]]
 		answered := slices.ContainsFunc(probe.people, func(name string) bool {
 			return probe.answers[cmp.Or(name, "nobody")+" "+route[0]+" "+route[1]] == "200"
 		})
@@ -322,6 +327,7 @@ var queries = map[string]string{
 // route that writes gets one that does not exist, so it changes nothing.
 func (s *site) realPath(ctx context.Context, t *testing.T, method, path string) string {
 	t.Helper()
+	example := pages.ExampleOf(path)
 	path += queries[path]
 	film := s.anyItem(ctx, t)
 	known := map[string]string{
@@ -345,11 +351,12 @@ func (s *site) realPath(ctx context.Context, t *testing.T, method, path string) 
 			return s.serverID
 		case strings.HasPrefix(path, "/accounts/"):
 			return s.memberID
-		case strings.HasPrefix(path, "/metadata/"):
-			return "3001"
+		case example.Nobody != "":
+			return noRecord
+		case example.ID != "":
+			return example.ID
 		default:
-			list, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/{id}")
-			return s.firstID(ctx, t, "/"+strings.Replace(list, "playback/watches", "playback/history", 1))
+			return s.firstID(ctx, t, example.List)
 		}
 	})
 }
