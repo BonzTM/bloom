@@ -137,6 +137,10 @@ contracts) gets an entry here.
 - Signing in with OpenID Connect works when the provider also publishes a signing key that
   Bloom cannot use, such as one on the curve secp256k1. Before, that one key made every
   sign-in through the provider fail.
+- The security log names the part of Bloom for every refused request. Before, it had
+  `route:unmatched` for 54 routes, such as those of the calendar, people on a media server,
+  the library, and reports of problems. New names are `route:library`, `route:calendar`,
+  `route:alerts`, and `route:connections`.
 - On SQLite, the log no longer says "database is busy" when the time of a request was over before
   it asked the database, for example after a slow password check on a busy computer. It says
   that now. The answer is still `503`.

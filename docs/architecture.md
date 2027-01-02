@@ -65,7 +65,9 @@ in the order in which the areas need each other.
 - **A route:** add it, with its access rule, to the list of its area in
   `internal/api/http`, such as `routes_discovery.go`. Then run
   `go test ./internal/runtime -run TestRouteTableIsUnchanged -update` and commit the
-  changed line of the route table. A GET route also needs an entry in
+  changed line of the route table. The security log names the part of Bloom that a refused
+  request was about. A route of a new part needs an entry in `route_resources.go` for that.
+  A GET route also needs an entry in
   `test/runtime/pages/pages.go`, which the outage check reads.
   Every route needs its lines in `test/runtime/access/matrix.txt`. Write its rules first:
   the permission that it needs, and who may use the record of another person. A test derives
