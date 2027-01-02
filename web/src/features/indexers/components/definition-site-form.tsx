@@ -35,6 +35,9 @@ import {
   siteFields,
 } from "./site-fields.js";
 
+const HELPER_HINT =
+  "When the site asks for a browser, the helper that you set up under Bot-check helper opens its page. The address of that page can have the words of a search in it, and never a cookie, a password or a key.";
+
 // A site that a definition describes, with the fields that it asks for.
 export function DefinitionSiteForm({
   form: known,
@@ -244,6 +247,24 @@ export function DefinitionSiteForm({
               : []
           }
         />
+        {known.takes_helper === true ? (
+          <div className="checkbox-field">
+            <label htmlFor={`${formId}-use_helper`}>
+              <input
+                {...field("use_helper")}
+                type="checkbox"
+                defaultChecked={site?.definition?.uses_helper === true}
+              />{" "}
+              Use the helper for bot checks
+            </label>
+            {after(
+              "use_helper",
+              known.may_need_helper === true
+                ? `The list says that this site can have a bot check. ${HELPER_HINT}`
+                : HELPER_HINT,
+            )}
+          </div>
+        ) : null}
         <LimitFields formId={formId} errors={shown} site={site} />
       </FormFields>
       <SiteFormEnd saving={saving} pending={pending} onCancel={onCancel} />

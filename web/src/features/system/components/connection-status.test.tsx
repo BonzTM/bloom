@@ -11,6 +11,7 @@ import {
   setMockPermissions,
   signInMockSession,
 } from "../../../mocks/handlers.js";
+import { mockHelper } from "../../../mocks/indexer-handlers.js";
 import { formatExact } from "../../../lib/when.js";
 import { renderApp, type AppRender } from "../../../test/render-app.js";
 import { server } from "../../../test/server.js";
@@ -161,6 +162,7 @@ it("shows a failed download client, and every other state with it", async () => 
           items: [
             { ...client(media.id, "media_server", media.name), status: "ok" },
             client(MANAGER_RADARR_ID, "download_client", "My client"),
+            client(mockHelper.id, "indexer_helper", "Bot-check helper"),
             client(MANAGER_SONARR_ID, "of_a_later_version", "Something new"),
           ],
         }),
@@ -172,11 +174,14 @@ it("shows a failed download client, and every other state with it", async () => 
   const panel = await screen.findByRole("region", {
     name: "Connections that do not work",
   });
-  expect(within(panel).getAllByRole("listitem")).toHaveLength(2);
+  expect(within(panel).getAllByRole("listitem")).toHaveLength(3);
   expect(panel).toHaveTextContent("My client");
   expect(panel).toHaveTextContent("a setting does not fit");
   expect(panel).toHaveTextContent("Something new");
-  expect(within(panel).getAllByRole("link")).toHaveLength(1);
+  expect(within(panel).getAllByRole("link")).toHaveLength(2);
+  expect(
+    within(panel).getByRole("link", { name: "Bot-check helper" }),
+  ).toHaveAttribute("href", "/admin/indexers");
   expect(
     within(panel).getByRole("link", { name: "My client" }),
   ).toHaveAttribute("href", "/admin/download-clients");

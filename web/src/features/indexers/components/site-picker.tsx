@@ -221,6 +221,9 @@ function SiteRow({
         {facts.length === 0 ? null : (
           <span className="row-detail">{facts.join(" · ")}</span>
         )}
+        {site.may_need_helper === true ? (
+          <span className="row-detail">Can need the bot-check helper.</span>
+        ) : null}
         {site.problem === undefined ? null : (
           <span className="row-detail">{site.problem}.</span>
         )}

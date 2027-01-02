@@ -8674,6 +8674,7 @@ components:
         language: { type: string, description: "Such as `en-US`." }
         description: { type: string }
         media_kinds: { type: array, items: { type: string, enum: [movies, series, music, books, games] } }
+        may_need_helper: { type: boolean, description: "The definition says that the site can have a bot check, which needs the helper. Absent otherwise." }
         problem: { type: string, description: "Why Bloom cannot use the site. Absent for one that works." }
     SiteForm:
       type: object
@@ -8686,8 +8687,10 @@ components:
         language: { type: string, description: "Such as `en-US`." }
         description: { type: string }
         media_kinds: { type: array, items: { type: string, enum: [movies, series, music, books, games] } }
+        may_need_helper: { type: boolean, description: "The definition says that the site can have a bot check, which needs the helper. Absent otherwise." }
         problem: { type: string, description: "Why Bloom cannot use the site. Absent for one that works." }
         definition_checksum: { type: string, description: "The SHA-256 of the definition. Send it back with what the operator entered." }
+        takes_helper: { type: boolean, description: "The site can have `use_helper`. Absent for one that Bloom reaches in its own way." }
         addresses: { type: array, items: { type: string }, description: "The ones of the definition. The first one is the usual one." }
         settings:
           type: array

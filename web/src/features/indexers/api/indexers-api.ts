@@ -5,12 +5,14 @@ import {
 import {
   availableSitesSchema,
   definitionStateSchema,
+  helperStateSchema,
   indexerSiteSchema,
   indexerSitesPageSchema,
   siteFormSchema,
   type AvailableSite,
   type DefinitionSourceInput,
   type DefinitionState,
+  type HelperState,
   type IndexerSite,
   type IndexerSiteInput,
   type IndexerSitesPage,
@@ -28,10 +30,13 @@ import {
 } from "./release-schemas.js";
 
 const PATH = "api/v1/indexers/sites";
+const HELPER_PATH = "api/v1/indexers/helper";
 const DEFINITIONS_PATH = "api/v1/indexers/definitions";
 
 // A check can have to sign in first, and the server gives it two minutes.
 const CHECK_TIMEOUT_MS = 150_000;
+// The server asks the helper for its version first, and gives it ten seconds.
+const HELPER_TIMEOUT_MS = 30_000;
 // As long as the server waits for a file by default, and then reads it.
 const UPLOAD_TIMEOUT_MS = 11 * 60_000;
 const SEARCHES_PATH = "api/v1/indexers/searches";
@@ -182,6 +187,23 @@ export class IndexersApi {
         timeoutMs: UPLOAD_TIMEOUT_MS,
       },
     );
+  }
+
+  helper(signal: AbortSignal): Promise<HelperState> {
+    return this.#client.requestJson(HELPER_PATH, helperStateSchema, { signal });
+  }
+
+  // The server asks the helper before it saves the address.
+  saveHelper(address: string): Promise<HelperState> {
+    return this.#client.requestJson(HELPER_PATH, helperStateSchema, {
+      method: "PUT",
+      body: { address },
+      timeoutMs: HELPER_TIMEOUT_MS,
+    });
+  }
+
+  removeHelper(): Promise<void> {
+    return this.#client.requestEmpty(HELPER_PATH, { method: "DELETE" });
   }
 
   // The answer comes at once, and the search goes on at the server.

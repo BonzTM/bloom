@@ -167,6 +167,8 @@ it("tells each state of a site apart", async () => {
     site("Delta", { state: "stopped" }),
     site("Echo", { state: "waits", reason: "limited" }),
     site("Foxtrot", { state: "of_a_newer_server" }),
+    site("Golf", { state: "busy", reason: "bot_check_running" }),
+    site("Hotel", { state: "failed", reason: "helper_unreachable" }),
   ]);
   await openSearch();
   const line = async (name: string) =>
@@ -181,6 +183,12 @@ it("tells each state of a site apart", async () => {
     "Bloom waits after a failure. It says that there were too many calls.",
   );
   expect(await line("Foxtrot")).toHaveTextContent("could not ask the site");
+  expect(await line("Golf")).toHaveTextContent(
+    "The helper is still at the bot check of the site. Search once more.",
+  );
+  expect(await line("Hotel")).toHaveTextContent(
+    "the helper for it does not answer",
+  );
 });
 
 it.each([
@@ -668,7 +676,19 @@ it.each([
     422,
     "indexer_check_failed",
     { reason: "needs_helper" },
-    "Alpha has a bot check, which Bloom cannot pass yet.",
+    "Alpha has a bot check, which Bloom cannot pass without a helper.",
+  ],
+  [
+    422,
+    "indexer_check_failed",
+    { reason: "helper_unreachable" },
+    "Alpha has a bot check, and the helper for it does not answer.",
+  ],
+  [
+    409,
+    "indexer_bot_check_running",
+    {},
+    "The helper is still at the bot check of Alpha. Try again in a minute.",
   ],
   [
     422,

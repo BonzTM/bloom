@@ -18,7 +18,12 @@ const PASSING: Readonly<Record<string, string>> = {
   rejected: "It refuses this search.",
   malformed: "Its answer is not one of an indexer.",
   certificate: "Its certificate is not valid.",
-  needs_helper: "It has a bot check, which Bloom cannot pass yet.",
+  needs_helper: "It has a bot check, which Bloom cannot pass without a helper.",
+  helper_unreachable:
+    "It has a bot check, and the helper for it does not answer.",
+  helper_failed: "The helper could not pass its bot check.",
+  bot_check_stays:
+    "It shows its bot check again right after the helper has passed it.",
 };
 
 // Why a site failed, in one sentence.
@@ -75,7 +80,11 @@ const NO_FILE: Readonly<Record<string, string>> = {
   unknown_answer: "answered in a way that Bloom does not know.",
   unavailable: "does not answer.",
   timeout: "took too long to answer.",
-  needs_helper: "has a bot check, which Bloom cannot pass yet.",
+  needs_helper: "has a bot check, which Bloom cannot pass without a helper.",
+  helper_unreachable: "has a bot check, and the helper for it does not answer.",
+  helper_failed: "has a bot check that the helper could not pass.",
+  bot_check_stays:
+    "shows its bot check again right after the helper has passed it.",
   bot_check_elsewhere:
     "keeps this file at a host with a bot check, which Bloom cannot pass.",
 };
@@ -87,6 +96,7 @@ function saveErrors(site: string): Readonly<Record<string, string>> {
     release_moved: `The settings of ${site} have changed since this search. Search again.`,
     indexer_site_off: `${site} is turned off.`,
     indexer_site_busy: busy,
+    indexer_bot_check_running: `The helper is still at the bot check of ${site}. Try again in a minute.`,
     indexer_signed_in_again: `Bloom had to sign in at ${site} first. Try again in a minute.`,
     indexer_site_changed: busy,
     not_found: "This result is not there any more. Search again.",

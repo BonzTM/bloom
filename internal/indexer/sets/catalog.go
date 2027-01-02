@@ -26,6 +26,8 @@ type AvailableSite struct {
 	// Type is public, semi-private, private, or empty when Bloom does not know it.
 	Type, Language, Description string
 	MediaKinds                  []core.IndexerMediaKind
+	// MayNeedHelper says that the definition mentions the helper for bot checks.
+	MayNeedHelper bool
 	// Problem is why Bloom cannot use the site, in words for an operator. It is empty for
 	// a site that can be added.
 	Problem string
@@ -40,7 +42,10 @@ type SiteForm struct {
 
 	// Addresses are the ones of the definition. The first one is the usual one.
 	Addresses []string
-	Settings  []definition.Setting
+	// TakesHelper says that the helper can pass a bot check for it. Bloom reaches some sites with
+	// code of its own, which knows none.
+	TakesHelper bool
+	Settings    []definition.Setting
 }
 
 // CatalogStore is what the catalog needs from the storage.
@@ -162,6 +167,7 @@ func available(file core.SiteDefinition) (AvailableSite, *definition.Definition,
 		return site, nil, problem
 	}
 	site = describe(site, read)
+	site.MayNeedHelper = slices.ContainsFunc(read.Settings, func(setting definition.Setting) bool { return setting.Type == "info_flaresolverr" })
 	site.Problem = read.Missing()
 	return site, read, nil
 }
@@ -219,7 +225,7 @@ func (c *Catalog) Form(ctx context.Context, siteID string) (SiteForm, error) {
 // FormOf reads one file. It is also for the copy of a definition that a site keeps.
 func FormOf(file core.SiteDefinition) SiteForm {
 	site, read, _ := available(file) //nolint:errcheck // The list has logged it.
-	form := SiteForm{AvailableSite: site, Checksum: file.Checksum()}
+	form := SiteForm{AvailableSite: site, Checksum: file.Checksum(), TakesHelper: !own.IsSite(file.Content)}
 	if read != nil {
 		form.Addresses, form.Settings = read.Links, read.Settings
 	}

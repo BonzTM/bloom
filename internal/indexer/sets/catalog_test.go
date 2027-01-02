@@ -97,6 +97,24 @@ func named(sites []AvailableSite, id string) AvailableSite {
 	return sites[index]
 }
 
+// SD-10: the list says which sites can need the helper, as their definitions do.
+func TestSD10SitesThatMayNeedTheHelper(t *testing.T) {
+	t.Parallel()
+	marked := strings.Replace(keySite, "settings:\n", "settings:\n  - {name: info_flaresolverr, type: info_flaresolverr}\n", 1)
+	store := &shelf{setID: "1", files: map[string][]core.SiteDefinition{"1": {file("alpha", keySite), file("beta", marked)}}}
+	catalog := catalogOf(t, store)
+	sites, err := catalog.Sites(t.Context())
+	if err != nil || named(sites, "alpha").MayNeedHelper || !named(sites, "beta").MayNeedHelper || named(sites, "beta").Problem != "" {
+		t.Errorf("without the mark %+v, with it %+v, %v", named(sites, "alpha"), named(sites, "beta"), err)
+	}
+	// Any site with a definition takes it, and none that Bloom reaches with code of its own.
+	for id, want := range map[string]bool{"alpha": true, "beta": true, "filelist": false} {
+		if form, err := catalog.Form(t.Context(), id); err != nil || form.Problem != "" || form.TakesHelper != want {
+			t.Errorf("the form of %s: %+v, %v, want the helper: %t", id, form, err, want)
+		}
+	}
+}
+
 // SD-10: each site is there by its name, and one that Bloom cannot use has the reason.
 func TestSD10ListOfSites(t *testing.T) {
 	t.Parallel()

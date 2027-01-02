@@ -23,9 +23,15 @@ const REASONS: Readonly<Record<string, string>> = {
   needs_code:
     "The site has forgotten Bloom, and your account there needs a code of your app. Edit the site, and enter the code of this moment. Nothing was sent. When your account does not use an app any more, enter your password again without a code.",
   needs_helper:
-    "The site checks that a person with a browser is there, and Bloom cannot pass that yet. Your settings are not the cause.",
+    "The site checks that a person with a browser is there. Your login is not the cause. For a site of the list, set up the bot-check helper under Settings → Indexers, and choose “Use the helper for bot checks” in the form of the site. A site without that choice works again when its check ends.",
+  helper_unreachable:
+    "The site has a bot check, and the helper for it does not answer. Look at the bot-check helper under Settings → Indexers.",
+  helper_failed:
+    "The helper could not pass the bot check of the site. The helper may not reach the site or may need an update, or the check can want something from a person. Its own log says more.",
+  bot_check_stays:
+    "The helper has passed the bot check of the site, but the site shows it to Bloom again. The helper and Bloom must reach the site from the same public address.",
   bot_check_elsewhere:
-    "Another host that the site uses checks that a person with a browser is there, and Bloom cannot pass that.",
+    "Another host that the site uses checks that a person with a browser is there, and the helper passes only the check of the site itself.",
   needs_picture:
     "The site shows a picture that a person has to read before it lets Bloom in, so nothing was sent. Choose Test at the site, and enter what you see.",
   picture_unusable:
@@ -79,6 +85,8 @@ export function describeSiteError(error: unknown): string | undefined {
         return "This site is off, so Bloom does not call it. Turn it on first.";
       case "indexer_site_busy":
         return "Bloom is still busy with this site, so it was not asked. Try again in a minute.";
+      case "indexer_bot_check_running":
+        return "The helper is still at the bot check of this site. Try again in a minute.";
       case "indexer_signed_in_again":
         return "Signing in at this site takes long. Try again in a minute.";
       case "login_was_refused":

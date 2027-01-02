@@ -77,6 +77,24 @@ func TestAvailableSitesHaveTheirContract(t *testing.T) {
 	}
 }
 
+// SD-10: a site that can need the helper says so in the list and in its form.
+func TestAvailableSitesNameTheHelper(t *testing.T) {
+	h, cookie := newIndexerHarness(t)
+	h.definitionCatalog.form = sets.SiteForm{
+		ID: "alpha", Name: "Alpha", MayNeedHelper: true, Checksum: "c0ffee", TakesHelper: true,
+	}
+	for path, schema := range map[string]string{"/sites": "AvailableSitesResponse", "/sites/alpha": "SiteForm"} {
+		response := h.request(t, http.MethodGet, definitionsPath+path, "", cookie)
+		if got := response.Body.String(); strings.Count(got, `"may_need_helper":true`) != 1 || strings.Contains(got, `"may_need_helper":false`) {
+			t.Errorf("%s = %d %s", path, response.Code, got)
+		}
+		if got := strings.Count(response.Body.String(), `"takes_helper":true`); (got == 1) != (schema == "SiteForm") {
+			t.Errorf("%s says %d times that the site takes the helper", path, got)
+		}
+		assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/"+schema)
+	}
+}
+
 // SD-11: somebody without the permission, and a visitor.
 func TestSD11AvailableSitesNeedThePermission(t *testing.T) {
 	h, cookie := newIndexerHarness(t)

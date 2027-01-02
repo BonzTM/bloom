@@ -152,6 +152,7 @@ const PAGES: Readonly<Partial<Record<string, string>>> = {
   download_client: "/admin/download-clients",
   download_manager: "/admin/download-managers",
   media_server: "/admin/media-servers",
+  indexer_helper: "/admin/indexers",
 };
 
 function ConnectionName({

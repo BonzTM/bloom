@@ -53,6 +53,8 @@ type ApiErrorOptions = Readonly<{
   clientCheck?: string;
   sitePause?: SitePause;
   picture?: PictureToRead;
+  // Why the check of the helper for bot checks failed.
+  helperCheck?: string;
   modules?: readonly string[];
   fields?: readonly FieldFailure[];
 }>;
@@ -91,6 +93,7 @@ export class ApiError extends Error {
   readonly clientCheck: string | undefined;
   readonly sitePause: SitePause | undefined;
   readonly picture: PictureToRead | undefined;
+  readonly helperCheck: string | undefined;
   readonly modules: readonly string[];
   readonly fields: readonly FieldFailure[];
 
@@ -111,6 +114,7 @@ export class ApiError extends Error {
     this.clientCheck = options.clientCheck;
     this.sitePause = options.sitePause;
     this.picture = options.picture;
+    this.helperCheck = options.helperCheck;
     this.modules = options.modules ?? [];
     this.fields = options.fields ?? [];
   }
@@ -121,6 +125,7 @@ export type AccessDenial = "unauthenticated" | "forbidden";
 export const CSRF_REJECTED = "csrf_rejected";
 const INDEXER_CHECK_FAILED = "indexer_check_failed";
 const CLIENT_CHECK_FAILED = "download_client_check_failed";
+const HELPER_CHECK_FAILED = "indexer_helper_check_failed";
 const INDEXER_SITE_WAITS = "indexer_site_waits";
 
 // Whether a failed request means the session is gone (401) or the account may
@@ -187,6 +192,9 @@ export function mapHttpError(
   }
   if (reason !== undefined && code === CLIENT_CHECK_FAILED) {
     options.clientCheck = reason;
+  }
+  if (reason !== undefined && code === HELPER_CHECK_FAILED) {
+    options.helperCheck = reason;
   }
   if (reason !== undefined && code === INDEXER_SITE_WAITS) {
     options.sitePause = { reason, until };

@@ -110,6 +110,9 @@ function NotAsked({ site }: Readonly<{ site: SearchedSite }>): ReactNode {
       if (site.reason === "signed_in_again") {
         return "Bloom had to sign in at the site first. Search once more.";
       }
+      if (site.reason === "bot_check_running") {
+        return "The helper is still at the bot check of the site. Search once more.";
+      }
       return "Other calls to the site took the whole time.";
     default:
       return "Bloom could not ask the site.";

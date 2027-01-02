@@ -41,6 +41,7 @@ const siteDefinitionSchema = z.object({
   stored_settings: z.array(z.string()),
   needs_newer_version: z.boolean().optional(),
   update: definitionUpdateSchema.optional(),
+  uses_helper: z.boolean().optional(),
 });
 
 export const indexerSiteSchema = z.object({
@@ -155,6 +156,7 @@ export type IndexerSiteInput = Readonly<{
         definition_checksum: string;
         // Only what changed. Null takes a setting away.
         settings: Readonly<Record<string, string | null>>;
+        use_helper: boolean;
       }>
   );
 
@@ -166,6 +168,8 @@ export const availableSiteSchema = z.object({
   language: z.string().optional(),
   description: z.string().optional(),
   media_kinds: z.array(z.string()),
+  // The definition says that the site can have a bot check.
+  may_need_helper: z.boolean().optional(),
   problem: z.string().optional(),
 });
 
@@ -200,7 +204,25 @@ export type SiteSetting = z.output<typeof siteSettingSchema>;
 export const siteFormSchema = availableSiteSchema.extend({
   definition_checksum: z.string().min(1),
   addresses: z.array(z.string()),
+  takes_helper: z.boolean().optional(),
   settings: z.array(siteSettingSchema),
 });
 
 export type SiteFormFields = z.output<typeof siteFormSchema>;
+
+// Wire contract for `/api/v1/indexers/helper`: the helper that passes bot checks. It has no
+// `helper` while there is none.
+export const helperStateSchema = z.object({
+  helper: z
+    .object({
+      id: z.uuid(),
+      address: z.string().min(1),
+      changed_at: momentSchema,
+    })
+    .optional(),
+  // Only after a save.
+  version: z.string().max(200).optional(),
+});
+
+export type HelperState = z.output<typeof helperStateSchema>;
+export type Helper = NonNullable<HelperState["helper"]>;

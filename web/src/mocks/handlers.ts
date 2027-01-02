@@ -11,6 +11,7 @@ import {
 } from "./download-handlers.js";
 import {
   createIndexerHandlers,
+  mockHelperConnections,
   resetMockIndexers,
 } from "./indexer-handlers.js";
 import {
@@ -5011,6 +5012,7 @@ export const handlers = [
         id,
         name,
       })),
+      ...mockHelperConnections(),
     ],
   }),
   ...createReportHandlers({

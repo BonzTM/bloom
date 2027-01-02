@@ -411,6 +411,12 @@ contracts) gets an entry here.
   that for a refused key or an old cookie. The reasons are `needs_helper`, and `bot_check_elsewhere` for a host with the files.
   `indexer_check_failed` has the new reason `needs_cookie`. Migration 00064 adds a table. An older version
   shows these sites as off and does not call them.
+- A site of the list that has a bot check can use a helper that you run yourself. Set it up under **Settings → Indexers**, or
+  with `PUT /api/v1/indexers/helper`, and choose it in the form of each site (`use_helper`). The helper gets only
+  the address of a page, and never a login ([guide](docs/indexers.md#sites-with-a-bot-check)). While the helper is away, one
+  alert tells about it, and its sites have none of their own. The new reasons are `helper_unreachable`, `helper_failed`,
+  and `bot_check_stays`. `409` with `indexer_bot_check_running` says that the helper is still at the site. Migrations
+  00068 and 00075 add the address, the choice, and what the helper got, which a backup does not have.
 - **Settings → Indexers** adds and changes such a site too. **Add site** has a list that you can
   search by name, kind, and language.
 - New areas of Bloom start off, and an administrator turns each one on. `GET /api/v1/modules`
