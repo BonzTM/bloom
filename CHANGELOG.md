@@ -131,6 +131,10 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- A web page of a site without an API that takes Bloom too long to read now has the reason `timeout`,
+  as a list of results has, and no longer `malformed`. So a cookie that still works, or a right address, is
+  not reported as wrong. When it is only the page of one file, the site keeps its good state, and the
+  download ends after three tries as before.
 - On PostgreSQL, the pages of a library, the statistics, and the activity of one library no longer fail or take
   many seconds in the first minute after a large sync, an import, or a restore, which began at about 10,000
   titles. With PostgreSQL 18, the genres of a series library were slow all the time.

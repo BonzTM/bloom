@@ -521,9 +521,7 @@ func TestReasonOfAnAnswerWithTooMuchWork(t *testing.T) {
 		change func(*Config)
 		want   core.IndexerErrorKind
 	}{
-		"too much time": {func(config *Config) {
-			config.Reader = definition.NewReaderWithin(time.Nanosecond, slog.New(slog.DiscardHandler))
-		}, core.IndexerTimeout},
+		"too much time": {slow, core.IndexerTimeout},
 		"too much text": {patient, core.IndexerTooLarge},
 	} {
 		w := newWorld(t, status(http.StatusOK, `{"text":"`+strings.Repeat("a", 1<<20)+`","data":[`+strings.Repeat("{},", 20)+`{}]}`))
@@ -531,6 +529,48 @@ func TestReasonOfAnAnswerWithTooMuchWork(t *testing.T) {
 		if failed, ok := errors.AsType[*core.IndexerError](err); !ok || failed.Kind != test.want {
 			t.Errorf("%s: %v, want %s", name, err, test.want)
 		}
+	}
+}
+
+// slow gives a client no time to read a page.
+func slow(config *Config) {
+	config.Reader = definition.NewReaderWithin(time.Nanosecond, slog.New(slog.DiscardHandler))
+}
+
+// A page that takes too long is no wrong answer and no refused account, whatever Bloom looks
+// for in it: a cookie that still works must not be reported as one that ended.
+func TestReasonOfALoginPageThatTakesTooLong(t *testing.T) {
+	t.Parallel()
+	byKey := strings.Replace(pageSource, "search:\n  paths", "login: {method: get, path: me, error: [{selector: div.login}]}\nsearch:\n  paths", 1)
+	for name, test := range map[string]struct{ source, page string }{
+		"with a cookie": {cookieSource, `<a class=logout>Sign out</a>`},
+		"with a key":    {byKey, `<p>Welcome</p>`},
+	} {
+		for want, change := range map[core.IndexerErrorKind]func(*Config){core.IndexerTimeout: slow, "": patient} {
+			w := newWorld(t, status(http.StatusOK, test.page))
+			_, err := newClient(t, w, test.source, func(config *Config) {
+				config.Site.Settings = map[string]string{"cookie": siteCookie, "useragent": "A browser"}
+				change(config)
+			}).Capabilities(t.Context())
+			if kindOf(err) != want || want == "" && err != nil || len(w.took()) != 1 {
+				t.Errorf("%s: %v, want %q after one call: %q", name, err, want, w.took())
+			}
+		}
+	}
+}
+
+// The list is empty at a glance, but the look for a refused login beside it goes through each
+// group of three of 100 elements for each of 3000 others. No computer does that within the limit.
+func TestReasonOfASlowLookBesideAnEmptyList(t *testing.T) {
+	t.Parallel()
+	source := strings.Replace(pageSource, "search:\n  paths", "login: {method: get, path: me, error: [{selector: b.never div div div p}]}\nsearch:\n  paths", 1)
+	source = strings.Replace(source, "    - path: forum/list.php\n", "    - path: forum/list.php\n      response: {type: html, noResultsMessage: Nothing}\n", 1)
+	w := newWorld(t, status(http.StatusOK, "Nothing"+strings.Repeat("<div>", 100)+strings.Repeat("<p></p>", 3000)))
+	_, err := newClient(t, w, source, func(config *Config) {
+		config.Reader = definition.NewReaderWithin(200*time.Millisecond, slog.New(slog.DiscardHandler))
+	}).Search(t.Context(), text("a"))
+	if kindOf(err) != core.IndexerTimeout {
+		t.Errorf("%v, want a timeout", err)
 	}
 }
 

@@ -95,10 +95,14 @@ func (f *fetch) start(ctx context.Context, link string) (core.IndexerFile, error
 		if ctx.Err() != nil {
 			return core.IndexerFile{}, context.Cause(ctx)
 		}
-		if kind := kindOfReading(err); kind != core.IndexerTooLarge {
-			return core.IndexerFile{}, reply.Failure(fetchOperation, kind)
+		failed := reply.Failure(fetchOperation, kindOfReading(err))
+		if failed.Kind == core.IndexerTooLarge {
+			return core.IndexerFile{}, noWay()
 		}
-		return core.IndexerFile{}, noWay()
+		if failed.Kind == core.IndexerTimeout {
+			failed.Reason = core.IndexerSlowPage
+		}
+		return core.IndexerFile{}, failed
 	}
 	if download.InfoHash != nil {
 		return f.magnetOf(found)

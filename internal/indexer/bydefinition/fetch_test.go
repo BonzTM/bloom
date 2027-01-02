@@ -327,6 +327,22 @@ func TestFetchOfAHostilePage(t *testing.T) {
 	}
 }
 
+// The site answered in time, and only the page of this file takes too long. The reason says so,
+// because a timeout alone would concern every call to the site.
+func TestPageOfAFileThatTakesTooLong(t *testing.T) {
+	t.Parallel()
+	const byHash = "  before: {path: thanks}\n  infohash:\n    usebeforeresponse: true\n    hash: {selector: p.hash}\n    title: {selector: h1}\n"
+	page := status(http.StatusOK, `<h1>A Film</h1><p class=hash>0123456789abcdef0123456789abcdef01234567</p><a class=first href="/file">get</a>`)
+	for name, source := range map[string]string{"the link of the file": withDownload(twoLinks), "the hash in the call before": withDownload(byHash)} {
+		w := newWorld(t, page)
+		_, err := quickClient(t, w, source, slow).Fetch(t.Context(), core.NewSecretText("http://site.test/show/1"))
+		failed, ok := errors.AsType[*core.IndexerError](err)
+		if !ok || failed.Kind != core.IndexerTimeout || failed.Reason != core.IndexerSlowPage || len(w.took()) != 1 {
+			t.Errorf("%s: %v after %q, want a timeout for a slow page after one call", name, err, w.took())
+		}
+	}
+}
+
 // The gap between two calls holds for these too.
 func TestFetchKeepsTheGap(t *testing.T) {
 	t.Parallel()

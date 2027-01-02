@@ -551,6 +551,7 @@ func TestQueueOutcomes(t *testing.T) {
 		"the site moved":            {site: core.ErrReleaseMoved, phase: core.DownloadNotAccepted, reason: "site_moved", fetches: 1},
 		"the release is gone":       {site: site(core.IndexerGone), phase: core.DownloadNotAccepted, reason: "site_gone", fetches: 1},
 		"a page in place of it":     {site: site(core.IndexerMalformed), phase: core.DownloadNotAccepted, reason: "site_malformed", keepsRef: true, fetches: 3},
+		"a page that takes long":    {site: &core.IndexerError{Kind: core.IndexerTimeout, Reason: core.IndexerSlowPage, Operation: "fetch"}, phase: core.DownloadNotAccepted, reason: "site_timeout", keepsRef: true, fetches: 3},
 		"a wrong parameter":         {site: site(core.IndexerRejected), phase: core.DownloadNotAccepted, reason: "site_rejected", keepsRef: true, fetches: 3},
 		"too large":                 {site: site(core.IndexerTooLarge), phase: core.DownloadNotAccepted, reason: "site_too_large", keepsRef: true, fetches: 1},
 		"a host not allowed":        {site: site(core.IndexerBlocked), phase: core.DownloadNotAccepted, reason: "site_blocked", keepsRef: true, fetches: 1},

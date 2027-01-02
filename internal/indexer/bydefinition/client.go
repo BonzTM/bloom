@@ -199,6 +199,8 @@ func (c *Client) login(ctx context.Context, request definition.Request, run defi
 	switch {
 	case err == nil && refused:
 		kind = core.IndexerUnauthorized
+	case kind == "" && errors.Is(err, definition.ErrTooSlow):
+		kind = core.IndexerTimeout
 	case kind == "" && err != nil:
 		return fmt.Errorf("look for a refused login: %w", err)
 	case kind == "":
@@ -317,6 +319,8 @@ func (c *Client) ask(ctx context.Context, request definition.Request, run defini
 		kind = core.IndexerUnauthorized
 	case err == nil && refused: // The login of another host is no list.
 		kind = cmp.Or(kind, core.IndexerMalformed)
+	case kind == "" && errors.Is(err, definition.ErrTooSlow):
+		kind = core.IndexerTimeout
 	case kind == "" && err != nil:
 		return asked{}, fmt.Errorf("look for a refused login: %w", err)
 	case kind == "":

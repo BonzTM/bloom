@@ -97,7 +97,7 @@ func (r *Reader) ReadAnswer(ctx context.Context, d *Definition, path Path, run R
 		if ctx.Err() != nil {
 			return Answer{}, ctx.Err()
 		}
-		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, regexp2.ErrMatchTimeout) {
+		if !isOverTime(err) {
 			return answer, err
 		}
 	}
@@ -165,23 +165,32 @@ func (r *Reader) pageHas(ctx context.Context, d *Definition, run Run, data []byt
 	return found, err
 }
 
-// onPage does work on a web page within the limits for one answer.
+// onPage does work on a web page within the limits for one answer. Work that takes longer is
+// ErrTooSlow, as for a list of results.
 func (r *Reader) onPage(ctx context.Context, d *Definition, run Run, data []byte, work func(context.Context, *answerReader, xmlElement) error) error {
 	if err := r.turns.take(ctx, false); err != nil {
 		return err
 	}
 	defer r.turns.give()
-	ctx, cancel := context.WithTimeout(ctx, r.whole)
+	limited, cancel := context.WithTimeout(ctx, r.whole)
 	defer cancel()
 	run.Budget, run.Encoding = NewBudget(maxOutputBytes), d.Charset
 	reader := answerReader{definition: d, run: run}
-	return r.readSafely(d, func() error {
-		page, err := parsePage(ctx, reader.inUTF8(data))
+	err := r.readSafely(d, func() error {
+		page, err := parsePage(limited, reader.inUTF8(data))
 		if err != nil {
 			return err
 		}
-		return work(ctx, &reader, xmlElement{page})
+		return work(limited, &reader, xmlElement{page})
 	})
+	if ctx.Err() == nil && isOverTime(err) {
+		return ErrTooSlow
+	}
+	return err
+}
+
+func isOverTime(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, regexp2.ErrMatchTimeout)
 }
 
 // answerReader reads one answer.
@@ -440,7 +449,7 @@ func stopsAll(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if errors.Is(err, ErrTooMuchOutput) || errors.Is(err, regexp2.ErrMatchTimeout) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, ErrTooMuchOutput) || isOverTime(err) {
 		return err
 	}
 	return nil

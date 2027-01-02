@@ -114,7 +114,7 @@ func (s *Searches) noteGoodFile(ctx context.Context, site core.IndexerSite) erro
 // or is none says nothing about the next search.
 func (s *Searches) noteFetchFailure(ctx context.Context, site core.IndexerSite, err error) error {
 	var failed *core.IndexerError
-	if !errors.As(err, &failed) {
+	if !errors.As(err, &failed) || failed.Reason == core.IndexerSlowPage {
 		return err
 	}
 	switch failed.Kind {
