@@ -9,13 +9,16 @@
 # Another installation shows who can do what: every person calls every route. The calendar of
 # spec 0006 and the definitions of spec 0007 have their own installations too.
 #
-# Usage: scripts/verify-workers.sh [--outage | --access | --calendar | --indexers | --upgrade [--real-lease] | --backup [--large] | --restore]
+# Usage: scripts/verify-workers.sh [--outage | --access | --calendar | --indexers | --alerts | --upgrade [--real-lease] | --backup [--large] | --restore]
 #                                  [--sqlite | --postgres]
 #   --outage                  check only the outage, for the 2 minutes of AC-3 in spec 0002
 #   --access                  check only who can do what (OP-7 in spec 0006)
 #   --calendar                check only the calendar with 1,001 titles, for OP-3 in spec 0006
 #                             (about 6 minutes: Bloom makes at most 4 calls a second)
 #   --indexers                check only the sites and the download clients, with the 10 minutes of IX-1 in spec 0004
+#   --alerts                  check only the alerts after 5 searches in real time, for OP-5 in
+#                             spec 0006. It moves no time, so it takes about 55 minutes,
+#                             nearly all of it waiting. CI does not run it
 #   --upgrade                 check the upgrade from an older version, not the workers
 #   --backup                  check only the backup and the restore (OP-11 and OP-14 to
 #                             OP-16 in spec 0006)
@@ -65,6 +68,7 @@ for argument in "$@"; do
     --access) mode=access ;;
     --calendar) mode=calendar ;;
     --indexers) mode=indexers ;;
+    --alerts) mode=alerts ;;
     *) die "unknown argument: $argument" ;;
   esac
 done
@@ -177,6 +181,7 @@ case "$mode" in
   workers) options+=(-outage=1s) ;;
   outage) options+=(-outage=2m -test.run=TestOutage) ;;
   indexers) options+=(-module-off=10m '-test.run=TestIndexers|TestDownloadClients') ;;
+  alerts) options+=(-search-alerts -test.run=TestSearchAlerts) ;;
   access) options+=(-test.run=TestAccess) ;;
   calendar) options+=(-many-titles -test.run=TestCalendar) ;;
 esac

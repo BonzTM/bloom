@@ -148,13 +148,17 @@ func (t *TMDB) season(w http.ResponseWriter, r *http.Request) {
 
 // NewTMDB starts the service and its proxy. It knows every number as a title.
 func NewTMDB(ctx context.Context, host string) (*TMDB, error) {
-	return newTMDB(ctx, func(ctx context.Context, handler http.Handler, certificates ...tls.Certificate) (*Server, error) {
-		return serve(ctx, host, handler, certificates...)
-	})
+	return newTMDB(ctx, serveOn(host))
 }
 
 // starter starts one server. Only a test starts one on loopback.
 type starter func(ctx context.Context, handler http.Handler, certificates ...tls.Certificate) (*Server, error)
+
+func serveOn(host string) starter {
+	return func(ctx context.Context, handler http.Handler, certificates ...tls.Certificate) (*Server, error) {
+		return serve(ctx, host, handler, certificates...)
+	}
+}
 
 func listenOn(host string) starter {
 	return func(ctx context.Context, handler http.Handler, certificates ...tls.Certificate) (*Server, error) {

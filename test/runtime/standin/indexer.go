@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // IndexerKey is the key that each site of Indexer accepts. In an address, some of its
@@ -27,6 +28,7 @@ func HasIndexerKey(text string) bool {
 type Indexer struct {
 	*Server
 
+	away    atomic.Pointer[time.Duration]
 	trouble atomic.Bool
 	fetched atomic.Pointer[func()]
 	size    atomic.Int64
@@ -42,6 +44,10 @@ func (i *Indexer) Trouble(on bool) { i.trouble.Store(on) }
 
 // NewIndexer starts the sites.
 func NewIndexer(ctx context.Context, host string) (*Indexer, error) {
+	return newIndexer(ctx, serveOn(host))
+}
+
+func newIndexer(ctx context.Context, start starter) (*Indexer, error) {
 	mux := http.NewServeMux()
 	usenet := `<item><title>Release</title><guid>1</guid><link>http://{host}/file/whole?apikey=` + encodedIndexerKey + `</link><enclosure url="http://{host}/file/whole?apikey=` + encodedIndexerKey + `" length="1000" type="application/x-nzb"/></item>`
 	torrent := `<item><title>Release</title><guid>1</guid><link>http://{host}/file/torrent?apikey=` + encodedIndexerKey + `</link><enclosure url="http://{host}/file/torrent?apikey=` + encodedIndexerKey + `" length="1000" type="application/x-bittorrent"/></item>`
@@ -103,7 +109,7 @@ func NewIndexer(ctx context.Context, host string) (*Indexer, error) {
 	addPageSites(mux)
 	addCookieSite(mux, sites)
 	addTracker(mux, &sites.HoldTracker)
-	server, err := serve(ctx, host, mux)
+	server, err := start(ctx, sites.orAway(mux))
 	if err != nil {
 		return nil, err
 	}
