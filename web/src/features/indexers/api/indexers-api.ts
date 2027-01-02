@@ -4,14 +4,18 @@ import {
   type DownloadedFile,
 } from "../../../lib/api/http-client.js";
 import {
+  availableSitesSchema,
   definitionStateSchema,
   indexerSiteSchema,
   indexerSitesPageSchema,
+  siteFormSchema,
+  type AvailableSite,
   type DefinitionSourceInput,
   type DefinitionState,
   type IndexerSite,
   type IndexerSiteInput,
   type IndexerSitesPage,
+  type SiteFormFields,
 } from "./indexer-schemas.js";
 
 import {
@@ -89,6 +93,28 @@ export class IndexersApi {
 
   remove(id: string): Promise<void> {
     return this.#client.requestEmpty(`${PATH}/${id}`, { method: "DELETE" });
+  }
+
+  // About 650 sites in one answer.
+  async availableSites(signal: AbortSignal): Promise<readonly AvailableSite[]> {
+    const { items } = await this.#client.requestJson(
+      `${DEFINITIONS_PATH}/sites`,
+      availableSitesSchema,
+      { signal, maxResponseBytes: 5_000_000, timeoutMs: 30_000 },
+    );
+    return items;
+  }
+
+  // The fields of a site of the list, or of one that is stored, which keeps its own.
+  siteForm(
+    of: Readonly<{ definitionId: string } | { siteId: string }>,
+    signal: AbortSignal,
+  ): Promise<SiteFormFields> {
+    const path =
+      "siteId" in of
+        ? `${PATH}/${of.siteId}/form`
+        : `${DEFINITIONS_PATH}/sites/${encodeURIComponent(of.definitionId)}`;
+    return this.#client.requestJson(path, siteFormSchema, { signal });
   }
 
   definitions(signal: AbortSignal): Promise<DefinitionState> {

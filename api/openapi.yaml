@@ -8251,7 +8251,18 @@ components:
               type: { type: string, description: "`text`, `password`, `checkbox`, `select`, or a kind that only shows a text, such as `info`." }
               label: { type: string }
               secret: { type: boolean, description: "True for a key or a password." }
-              default: { type: string, description: "The value without one of the operator. Absent for a secret: a key in the definition is never used. For `info`, the text." }
+              default: { type: string, description: "The value without one of the operator. Absent for a secret: a key in the definition is never used." }
+              note:
+                type: array
+                description: The text of a kind that only shows one, in its order. It has no HTML.
+                items:
+                  type: object
+                  required: [text]
+                  additionalProperties: false
+                  properties:
+                    text: { type: string, description: "It can have line breaks." }
+                    url: { type: string, description: "Present for a link, which is always `http` or `https`." }
+                    host: { type: string, description: "Where the link leads, in ASCII. Show it beside the text, which comes from outside." }
               options:
                 type: array
                 items:

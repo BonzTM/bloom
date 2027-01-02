@@ -5,6 +5,10 @@ import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
 const REASONS: Readonly<Record<string, string>> = {
   unauthorized:
     "The site refuses this API key. Copy it again from your account there.",
+  unreadable_definition:
+    "This version of Bloom cannot use the definition of the site, so it makes no call. It tries again after the next upgrade of Bloom.",
+  missing_credentials:
+    "Bloom has no key for this site any more. Edit the site and enter its key again.",
   wrong_protocol:
     "The site answers, but for the other kind. Choose the other kind and try again.",
   malformed:
@@ -42,6 +46,8 @@ export function describeSiteError(error: unknown): string | undefined {
     switch (error.code) {
       case "indexer_site_changed":
         return "Somebody else changed this site in the meantime. Cancel, and open it again to see its settings now.";
+      case "indexer_definition_changed":
+        return "The definition of this site has changed since you opened the form, so nothing was sent to the site or saved. Open the form again and enter your settings anew.";
       case "indexer_site_off":
         return "This site is off, so Bloom does not call it. Turn it on first.";
       case "indexer_site_busy":

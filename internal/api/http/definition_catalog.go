@@ -44,6 +44,14 @@ type siteSettingResponse struct {
 	Secret  bool                `json:"secret"`
 	Default string              `json:"default,omitempty"`
 	Options []siteSettingOption `json:"options,omitempty"`
+	Note    []siteNotePart      `json:"note,omitempty"`
+}
+
+// siteNotePart is a text, or a link with the host to which it leads.
+type siteNotePart struct {
+	Text string `json:"text"`
+	URL  string `json:"url,omitempty"`
+	Host string `json:"host,omitempty"`
 }
 
 type siteSettingOption struct {
@@ -76,6 +84,12 @@ func siteFormDTO(form sets.SiteForm) siteFormResponse {
 func siteSettingDTO(setting definition.Setting) siteSettingResponse {
 	response := siteSettingResponse{
 		Name: setting.Name, Type: setting.Type, Label: setting.Label, Secret: setting.Secret(), Default: setting.Default,
+	}
+	if note := setting.Note(); note != nil { // Its text can have HTML in it.
+		response.Default = ""
+		for _, part := range note {
+			response.Note = append(response.Note, siteNotePart(part))
+		}
 	}
 	for _, option := range setting.Options {
 		response.Options = append(response.Options, siteSettingOption(option))

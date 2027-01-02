@@ -21,6 +21,13 @@ const indexerFailureSchema = z.object({
 
 export type IndexerFailure = z.output<typeof indexerFailureSchema>;
 
+const siteDefinitionSchema = z.object({
+  id: z.string().min(1),
+  settings: z.record(z.string(), z.string()),
+  // The names of the secret settings that are stored.
+  stored_settings: z.array(z.string()),
+});
+
 export const indexerSiteSchema = z.object({
   id: z.uuid(),
   protocol: indexerProtocolSchema,
@@ -35,6 +42,8 @@ export const indexerSiteSchema = z.object({
   enabled: z.boolean(),
   failure: indexerFailureSchema.optional(),
   revision: z.number().int().min(1),
+  // Absent for a site with an API.
+  definition: siteDefinitionSchema.optional(),
 });
 
 export type IndexerSite = z.output<typeof indexerSiteSchema>;
@@ -92,11 +101,66 @@ export type DefinitionSourceInput = Readonly<{
 
 // What an operator enters. Without `api_key` a stored key stays, and null removes it.
 export type IndexerSiteInput = Readonly<{
-  protocol: IndexerProtocol;
   name: string;
   address: string;
-  api_key?: string | null;
   allowed_hosts: readonly string[];
   searches_per_day: number | null;
   fetches_per_day: number | null;
-}>;
+}> &
+  (
+    | Readonly<{ protocol: IndexerProtocol; api_key?: string | null }>
+    | Readonly<{
+        definition_id: string;
+        // The one of the form, so that no secret goes to another definition.
+        definition_checksum: string;
+        // Only what changed. Null takes a setting away.
+        settings: Readonly<Record<string, string | null>>;
+      }>
+  );
+
+// The sites without an API that Bloom knows. One with a problem cannot be added yet.
+export const availableSiteSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  type: z.string().optional(),
+  language: z.string().optional(),
+  description: z.string().optional(),
+  media_kinds: z.array(z.string()),
+  problem: z.string().optional(),
+});
+
+export type AvailableSite = z.output<typeof availableSiteSchema>;
+
+export const availableSitesSchema = z.object({
+  items: z.array(availableSiteSchema).max(6_000),
+});
+
+// The text of a definition comes from outside. The server leaves only words and links.
+const notePartSchema = z.object({
+  text: z.string(),
+  url: z.url({ protocol: /^https?$/ }).optional(),
+  host: z.string().optional(),
+});
+
+const siteSettingSchema = z.object({
+  name: z.string().min(1),
+  type: z.string(),
+  label: z.string(),
+  secret: z.boolean(),
+  default: z.string().optional(),
+  options: z
+    .array(z.object({ value: z.string(), label: z.string() }))
+    .optional(),
+  note: z.array(notePartSchema).optional(),
+});
+
+export type NotePart = z.output<typeof notePartSchema>;
+export type SiteSetting = z.output<typeof siteSettingSchema>;
+
+export const siteFormSchema = availableSiteSchema.extend({
+  definition_checksum: z.string().min(1),
+  addresses: z.array(z.string()),
+  settings: z.array(siteSettingSchema),
+});
+
+export type SiteFormFields = z.output<typeof siteFormSchema>;

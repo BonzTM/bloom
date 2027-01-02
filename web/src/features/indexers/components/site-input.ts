@@ -33,58 +33,75 @@ export function readSiteInput(
 ):
   | Readonly<{ input: IndexerSiteInput }>
   | Readonly<{ errors: SiteFieldErrors }> {
-  const errors: Partial<Record<SiteField, string>> = {};
+  const { common, errors: commonErrors } = readCommonFields(data);
+  const errors: Partial<Record<SiteField, string>> = { ...commonErrors };
   const protocol = indexerProtocolSchema.safeParse(text(data, "protocol"));
-  const name = text(data, "name");
-  const address = text(data, "address");
   const key = text(data, "api_key");
-  const allowed = readHosts(data);
-  const searches = readLimit(text(data, "searches_per_day"));
-  const fetches = readLimit(text(data, "fetches_per_day"));
   const removesKey = data.get("remove_key") === "on";
   if (!protocol.success) {
     errors.protocol = "Choose what the site lists.";
   }
-  if (name === "") {
-    errors.name = "Enter a name.";
-  }
-  const origin = originOf(address);
-  if (origin === undefined) {
-    errors.address = "Enter an address that starts with https:// or http://.";
-  } else if (
+  if (
+    errors.address === undefined &&
     stored?.has_api_key === true &&
     key === "" &&
     !removesKey &&
-    origin !== originOf(stored.address)
+    originOf(common.address) !== originOf(stored.address)
   ) {
     errors.api_key = KEY_AGAIN;
   }
-  if (allowed.length > MAX_HOSTS) {
-    errors.allowed_hosts = `Enter at most ${String(MAX_HOSTS)} hosts.`;
-  }
-  if (searches === undefined) {
-    errors.searches_per_day = LIMIT_MESSAGE;
-  }
-  if (fetches === undefined) {
-    errors.fetches_per_day = LIMIT_MESSAGE;
-  }
-  if (
-    !protocol.success ||
-    searches === undefined ||
-    fetches === undefined ||
-    Object.keys(errors).length > 0
-  ) {
+  if (!protocol.success || Object.keys(errors).length > 0) {
     return { errors };
   }
   return {
     input: {
+      ...common,
       protocol: protocol.data,
-      name,
-      address,
-      allowed_hosts: allowed,
-      searches_per_day: searches,
-      fetches_per_day: fetches,
       ...(removesKey ? { api_key: null } : key === "" ? {} : { api_key: key }),
+    },
+  };
+}
+
+// The fields that every site has. What is wrong has a message in `errors`.
+export function readCommonFields(data: FormData) {
+  const errors: Partial<
+    Record<
+      | "name"
+      | "address"
+      | "allowed_hosts"
+      | "searches_per_day"
+      | "fetches_per_day",
+      string
+    >
+  > = {};
+  const common = {
+    name: text(data, "name"),
+    address: text(data, "address"),
+    allowed_hosts: readHosts(data),
+    searches_per_day: readLimit(text(data, "searches_per_day")),
+    fetches_per_day: readLimit(text(data, "fetches_per_day")),
+  };
+  if (common.name === "") {
+    errors.name = "Enter a name.";
+  }
+  if (!isWebAddress(common.address)) {
+    errors.address = "Enter an address that starts with https:// or http://.";
+  }
+  if (common.allowed_hosts.length > MAX_HOSTS) {
+    errors.allowed_hosts = `Enter at most ${String(MAX_HOSTS)} hosts.`;
+  }
+  if (common.searches_per_day === undefined) {
+    errors.searches_per_day = LIMIT_MESSAGE;
+  }
+  if (common.fetches_per_day === undefined) {
+    errors.fetches_per_day = LIMIT_MESSAGE;
+  }
+  return {
+    errors,
+    common: {
+      ...common,
+      searches_per_day: common.searches_per_day ?? null,
+      fetches_per_day: common.fetches_per_day ?? null,
     },
   };
 }
@@ -145,7 +162,7 @@ export function isWebAddress(address: string): boolean {
 }
 
 // The scheme, host, and port, to which a key belongs.
-function originOf(address: string): string | undefined {
+export function originOf(address: string): string | undefined {
   if (!/^https?:\/\//i.test(address) || !URL.canParse(address)) {
     return undefined;
   }

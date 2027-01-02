@@ -31,6 +31,7 @@ async function openSites(): Promise<AppRender & { table: HTMLElement }> {
 
 async function addSite(user: User, key: string): Promise<void> {
   await user.click(await screen.findByRole("button", { name: "Add site" }));
+  await user.click(screen.getByRole("button", { name: "A site with an API" }));
   await user.selectOptions(screen.getByLabelText("Kind"), "Usenet (Newznab)");
   await user.type(screen.getByLabelText("Name"), "Beta");
   await user.type(
@@ -107,6 +108,8 @@ it("shows one way to add the first site at a time", async () => {
   signInMockSession();
   renderApp("/admin/indexers");
   await user.click(await screen.findByRole("button", { name: "Add site" }));
+  expect(screen.queryByText(/No site yet/)).not.toBeVisible();
+  await user.click(screen.getByRole("button", { name: "A site with an API" }));
   expect(screen.getByRole("form", { name: "Add a site" })).toBeVisible();
   expect(screen.queryByText(/No site yet/)).not.toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel" }));

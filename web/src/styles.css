@@ -2947,6 +2947,38 @@ form[role="search"]:not(.global-search) {
   margin: 0;
 }
 
+/* The list of sites without an API, and the texts of their definitions. */
+.site-picker-filter {
+  align-items: end;
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+}
+
+.site-picker-row > button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.site-picker-row {
+  align-items: center;
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  padding-block: var(--space-2);
+}
+
+.setting-note {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.setting-note-text {
+  white-space: pre-line;
+}
+
 /* Addresses and versions are long words without a space. */
 .definitions {
   overflow-wrap: anywhere;

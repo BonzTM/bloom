@@ -13,6 +13,7 @@ type SlowForm = Readonly<{
   path: string;
   method: "post" | "put";
   opener: string;
+  way?: string;
   choices?: Readonly<Record<string, string>>;
   // What is typed. Enter in the last field sends the form.
   texts: Readonly<Record<string, string>>;
@@ -25,6 +26,7 @@ const forms: Readonly<Record<string, SlowForm>> = {
     path: "*/api/v1/indexers/sites",
     method: "post",
     opener: "Add site",
+    way: "A site with an API",
     choices: { Kind: "Usenet (Newznab)" },
     texts: {
       "API key": "a-key",
@@ -99,6 +101,9 @@ it.each(Object.entries(forms))(
     signInMockSession();
     renderApp(form.page);
     await user.click(await screen.findByRole("button", { name: form.opener }));
+    if (form.way !== undefined) {
+      await user.click(screen.getByRole("button", { name: form.way }));
+    }
     for (const [label, choice] of Object.entries(form.choices ?? {})) {
       await user.selectOptions(screen.getByLabelText(label), choice);
     }

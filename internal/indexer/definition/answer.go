@@ -8,7 +8,6 @@ import (
 	"maps"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -71,8 +70,6 @@ type Reader struct {
 	short, whole time.Duration
 }
 
-var setMatchClock = sync.OnceFunc(func() { regexp2.SetTimeoutCheckPeriod(matchClock) })
-
 // NewReader returns a reader without work.
 func NewReader() *Reader {
 	return NewReaderWithin(maxWork)
@@ -81,7 +78,6 @@ func NewReader() *Reader {
 // NewReaderWithin returns a reader with another limit for the time of one answer, for the
 // tests of a caller that are not about that limit: a computer can be slow.
 func NewReaderWithin(limit time.Duration) *Reader {
-	setMatchClock()
 	return &Reader{turns: newTurns(workers), room: newRoom(), short: min(shortWork, limit), whole: limit}
 }
 
