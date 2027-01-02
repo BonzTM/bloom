@@ -171,7 +171,7 @@ func (s *Service) Test(ctx context.Context, id string) (core.IndexerSite, error)
 	if stored.Off {
 		return core.IndexerSite{}, core.ErrIndexerSiteOff
 	}
-	client, err := s.storedClient(stored)
+	client, _, err := s.storedClient(stored)
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
@@ -224,12 +224,13 @@ func (s *Service) nextKey(stored core.IndexerSiteRecord, next core.IndexerSite, 
 	return s.storedKey(stored)
 }
 
-func (s *Service) storedClient(stored core.IndexerSiteRecord) (SiteClient, error) {
+func (s *Service) storedClient(stored core.IndexerSiteRecord) (SiteClient, core.SecretText, error) {
 	key, err := s.storedKey(stored)
 	if err != nil {
-		return nil, err
+		return nil, core.SecretText{}, err
 	}
-	return s.client(stored.IndexerSite, key, s.admitTo(stored.IndexerSite))
+	client, err := s.client(stored.IndexerSite, key, s.admitTo(stored.IndexerSite))
+	return client, key, err
 }
 
 func (s *Service) storedKey(stored core.IndexerSiteRecord) (core.SecretText, error) {

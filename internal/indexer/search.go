@@ -13,6 +13,9 @@ import (
 type SiteAnswer struct {
 	Site    core.IndexerSite
 	Results core.IndexerResults
+	// key and holds are those of the call, to take the key out of the links.
+	key   core.SecretText
+	holds func(string) bool
 }
 
 // SearchSite searches one stored site until the deadline. Without a call, the error is ErrIndexerSiteOff,
@@ -26,22 +29,28 @@ func (s *Service) SearchSite(ctx context.Context, id string, wanted core.Release
 	if site.Off {
 		return SiteAnswer{}, core.ErrIndexerSiteOff
 	}
-	query, fits := fit(wanted, site.Capabilities)
-	if !fits {
+	if _, fits := fit(wanted, site.Capabilities); !fits {
 		return SiteAnswer{}, core.ErrIndexerNoSearch
 	}
-	client, err := s.storedClient(stored)
-	if err != nil {
-		return SiteAnswer{}, err
-	}
-	var results core.IndexerResults
-	err = s.countedCall(ctx, site, core.IndexerUseSearch, deadline, func(ctx context.Context) error {
-		var callErr error
-		results, callErr = client.Search(ctx, query)
-		if callErr == nil {
-			callErr = rightProtocol(results, site.Protocol)
+	var answer SiteAnswer
+	err = s.countedCall(ctx, site, core.IndexerUseSearch, deadline, func(stored core.IndexerSiteRecord) (siteCall, error) {
+		query, fits := fit(wanted, stored.Capabilities)
+		if !fits {
+			return nil, core.ErrIndexerNoSearch
 		}
-		return callErr
+		client, key, clientErr := s.storedClient(stored)
+		if clientErr != nil {
+			return nil, clientErr
+		}
+		answer = SiteAnswer{Site: stored.IndexerSite, key: key, holds: client.HoldsSecret}
+		return func(ctx context.Context) error {
+			var callErr error
+			answer.Results, callErr = client.Search(ctx, query)
+			if callErr == nil {
+				callErr = rightProtocol(answer.Results, stored.Protocol)
+			}
+			return callErr
+		}, nil
 	})
 	if err != nil {
 		return SiteAnswer{}, s.noteFailure(ctx, site, err)
@@ -49,28 +58,33 @@ func (s *Service) SearchSite(ctx context.Context, id string, wanted core.Release
 	// The answer can have come after the module went off. It counts all the same.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLimit)
 	defer cancel()
-	return SiteAnswer{Site: site, Results: results}, s.noteAnswer(ctx, site, site.Capabilities)
+	return answer, s.noteAnswer(ctx, answer.Site, answer.Site.Capabilities)
 }
+
+// siteCall is one call to a site.
+type siteCall func(ctx context.Context) error
+
+// prepareCall builds a call from the settings of the moment when its turn has come. The
+// operator can change them while it waits.
+type prepareCall func(stored core.IndexerSiteRecord) (siteCall, error)
 
 // countedCall makes one call that counts for a daily limit, and ends at the deadline.
 func (s *Service) countedCall(
-	ctx context.Context, site core.IndexerSite, kind core.IndexerUseKind, deadline time.Time, call func(context.Context) error,
+	ctx context.Context, site core.IndexerSite, kind core.IndexerUseKind, deadline time.Time, prepare prepareCall,
 ) error {
 	limited, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	if err := s.mayAsk(limited, site, kind); err != nil { // also without a turn
+	if _, err := s.mayAsk(limited, site, kind); err != nil { // also without a turn
 		return err
 	}
 	claim, err := s.waitForTurn(limited, site, false)
 	if _, waits := errors.AsType[*core.IndexerPauseError](err); waits {
-		return cmp.Or(s.mayAsk(limited, site, kind), err) // The limit can end later than the wait.
+		_, later := s.mayAsk(limited, site, kind) // The limit can end later than the wait.
+		return cmp.Or(later, err)
 	}
 	started := false
 	if err == nil {
-		err = s.countAndCall(limited, site, claim, kind, func(ctx context.Context) error {
-			started = true
-			return call(ctx)
-		})
+		started, err = s.countAndCall(limited, site, claim, kind, prepare)
 	}
 	switch {
 	case err == nil:
@@ -88,9 +102,8 @@ func (s *Service) countedCall(
 // countAndCall has the turn. The call counts before it starts, so that one whose process
 // dies counts too, and is taken back when the gate refuses it.
 func (s *Service) countAndCall(
-	ctx context.Context, site core.IndexerSite, claim core.IndexerCallClaim, kind core.IndexerUseKind, call func(context.Context) error,
-) error {
-	started := false
+	ctx context.Context, site core.IndexerSite, claim core.IndexerCallClaim, kind core.IndexerUseKind, prepare prepareCall,
+) (started bool, err error) {
 	defer func() {
 		if started {
 			s.release(ctx, claim)
@@ -98,15 +111,20 @@ func (s *Service) countAndCall(
 		}
 		s.releaseNow(ctx, claim)
 	}()
-	if err := s.mayAsk(ctx, site, kind); err != nil {
-		return err
+	stored, err := s.mayAsk(ctx, site, kind)
+	if err != nil {
+		return false, err
+	}
+	call, err := prepare(stored)
+	if err != nil {
+		return false, err
 	}
 	id, err := core.NewID()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err = s.Store.AddIndexerUse(ctx, core.IndexerUse{ID: id, SiteID: claim.SiteID, Kind: kind, At: s.now()}); err != nil {
-		return err
+		return false, err
 	}
 	err = s.Gate.Do(ctx, func(ctx context.Context) error {
 		started = true
@@ -115,7 +133,7 @@ func (s *Service) countAndCall(
 	if !started {
 		err = errors.Join(err, s.takeBack(ctx, id))
 	}
-	return err
+	return started, err
 }
 
 func (s *Service) takeBack(ctx context.Context, id string) error {
@@ -126,26 +144,26 @@ func (s *Service) takeBack(ctx context.Context, id string) error {
 
 // mayAsk reads the site again, because the operator can change its limits while a call waits.
 // Of a wait and a reached limit it returns the one that ends later.
-func (s *Service) mayAsk(ctx context.Context, site core.IndexerSite, kind core.IndexerUseKind) error {
+func (s *Service) mayAsk(ctx context.Context, site core.IndexerSite, kind core.IndexerUseKind) (core.IndexerSiteRecord, error) {
 	stored, err := s.Store.GetIndexerSite(ctx, site.ID)
 	if err != nil {
-		return err
+		return core.IndexerSiteRecord{}, err
 	}
 	now := s.now()
 	reason := whyNot(stored.IndexerSite, site, now)
 	wait, waits := errors.AsType[*core.IndexerPauseError](reason)
 	limit := dailyLimit(stored.IndexerSite, kind)
 	if reason != nil && !waits || limit == nil {
-		return reason
+		return stored, reason
 	}
 	until, err := s.Store.IndexerLimitUntil(ctx, site.ID, kind, *limit, now)
 	if err != nil {
-		return err
+		return core.IndexerSiteRecord{}, err
 	}
 	if until.IsZero() || waits && wait.Until.After(until) {
-		return reason
+		return stored, reason
 	}
-	return &core.IndexerPauseError{Pause: core.IndexerPauseLimit, Until: until}
+	return stored, &core.IndexerPauseError{Pause: core.IndexerPauseLimit, Until: until}
 }
 
 func dailyLimit(site core.IndexerSite, kind core.IndexerUseKind) *int {

@@ -2,6 +2,7 @@ package outbound
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"fmt"
@@ -71,6 +72,9 @@ type Request struct {
 	// Receive reads the answer, when its caller limits the memory of many calls together.
 	// It gets at most one byte more than MaxBytes. Nil reads all of it.
 	Receive Receiver
+	// Uncompressed asks for the answer as it is, so that the other side can say how long it
+	// is. One that is compressed in any case is still read.
+	Uncompressed bool
 }
 
 // Receiver takes the body of an answer. It can wait before it reads.
@@ -101,11 +105,12 @@ type Response struct {
 
 // call is what Get and Post have in common.
 type call struct {
-	method   string
-	header   http.Header
-	body     []byte
-	maxBytes int64
-	receive  Receiver
+	method       string
+	header       http.Header
+	body         []byte
+	maxBytes     int64
+	receive      Receiver
+	uncompressed bool
 }
 
 // Client makes calls under one policy.
@@ -223,7 +228,7 @@ func (c *Client) checkAddress(target string, address netip.Addr) error {
 // so the HTTP tracing of the other adapters, which records it, must not be used here.
 func (c *Client) Get(ctx context.Context, request Request) (Response, error) {
 	return c.traced(ctx, http.MethodGet, func(ctx context.Context) (Response, *Error) {
-		get := call{method: http.MethodGet, header: request.Header, maxBytes: request.MaxBytes, receive: request.Receive}
+		get := call{method: http.MethodGet, header: request.Header, maxBytes: request.MaxBytes, receive: request.Receive, uncompressed: request.Uncompressed}
 		return c.follow(ctx, request.URL, get)
 	})
 }
@@ -342,6 +347,9 @@ func (c *Client) transmit(ctx context.Context, target *url.URL, one call) (Respo
 		request.Header = one.header.Clone()
 	}
 	request.Header.Set("User-Agent", "Bloom")
+	if one.uncompressed {
+		request.Header.Set("Accept-Encoding", "identity")
+	}
 	answer, err := c.transport.RoundTrip(request)
 	if err != nil {
 		return Response{}, err
@@ -355,7 +363,11 @@ func (c *Client) transmit(ctx context.Context, target *url.URL, one call) (Respo
 	if receive == nil {
 		receive = func(_ context.Context, body io.Reader) ([]byte, error) { return io.ReadAll(body) }
 	}
-	response.Body, err = receive(ctx, io.LimitReader(answer.Body, one.maxBytes+1))
+	body, err := decompressed(answer)
+	if err != nil {
+		return Response{}, err
+	}
+	response.Body, err = receive(ctx, sizedBody{io.LimitReader(body, one.maxBytes+1), body.length})
 	if err != nil {
 		return Response{}, err
 	}
@@ -363,6 +375,15 @@ func (c *Client) transmit(ctx context.Context, target *url.URL, one call) (Respo
 		return Response{}, &Error{Reason: FailedTooLarge}
 	}
 	return response, nil
+}
+
+// decompressed does what the transport does by itself when nobody chose the encoding.
+func decompressed(answer *http.Response) (sizedBody, error) {
+	if !strings.EqualFold(answer.Header.Get("Content-Encoding"), "gzip") {
+		return sizedBody{answer.Body, answer.ContentLength}, nil
+	}
+	plain, err := gzip.NewReader(answer.Body)
+	return sizedBody{plain, -1}, err
 }
 
 func redirectOf(response Response) string {

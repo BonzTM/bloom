@@ -21,7 +21,6 @@ import (
 const (
 	maxResults     = 100
 	maxSearchBytes = 10 << 20 // For all answers of one search together.
-	maxFileBytes   = 100 << 20
 	maxRedirects   = 5
 	formType       = "application/x-www-form-urlencoded"
 )
@@ -264,7 +263,9 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 		return core.IndexerFile{}, fmt.Errorf("build the fetch: %w", err)
 	}
 	header.Del("Accept") // It is for the answer to a search.
-	response, err := c.guard.Get(ctx, outbound.Request{URL: link.Reveal(), Header: header, MaxBytes: maxFileBytes})
+	response, err := c.guard.Get(ctx, outbound.Request{
+		URL: link.Reveal(), Header: header, MaxBytes: outbound.MaxFileBytes, Receive: outbound.ReceiveFile, Uncompressed: true,
+	})
 	if err != nil {
 		return core.IndexerFile{}, reply.GuardFailure(operation, err)
 	}

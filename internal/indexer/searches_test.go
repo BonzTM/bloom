@@ -38,7 +38,7 @@ func newSearchHarness(t *testing.T, sites ...string) *searchHarness {
 // process is one more process of Bloom on the same database.
 func (h *searchHarness) process(t *testing.T) *indexer.Searches {
 	t.Helper()
-	searches, err := indexer.NewSearches(h.service, h.kept, func(parts ...string) string { return "print of " + strings.Join(parts[:1], "") })
+	searches, err := indexer.NewSearches(h.service, h.kept, func(parts ...string) string { return "print of " + strings.Join(parts, " ") })
 	if err != nil {
 		t.Fatal(err)
 	}
