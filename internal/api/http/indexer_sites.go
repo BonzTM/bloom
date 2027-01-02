@@ -90,6 +90,7 @@ type siteDefinitionResponse struct {
 	Version        string            `json:"version"`
 	Settings       map[string]string `json:"settings"`
 	StoredSettings []string          `json:"stored_settings"`
+	NeedsNewer     bool              `json:"needs_newer_version,omitempty"`
 }
 
 // indexerFailureResponse is why the last calls of a site failed.
@@ -120,6 +121,7 @@ func indexerSiteDTO(site core.IndexerSite) indexerSiteResponse {
 	if used := site.Definition; used != nil {
 		response.Definition = &siteDefinitionResponse{
 			ID: used.ID, Version: used.Version, Settings: map[string]string{}, StoredSettings: append([]string{}, used.SecretNames...),
+			NeedsNewer: used.NeedsNewer,
 		}
 		maps.Copy(response.Definition.Settings, used.Settings)
 	}

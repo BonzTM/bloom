@@ -80,7 +80,11 @@ type Settings struct {
 
 // List returns a page of sites in the order of their names.
 func (s *Service) List(ctx context.Context, afterNameKey string, pageSize int) ([]core.IndexerSite, error) {
-	return s.Store.ListIndexerSites(ctx, afterNameKey, pageSize)
+	sites, err := s.Store.ListIndexerSites(ctx, afterNameKey, pageSize)
+	if err != nil {
+		return nil, err
+	}
+	return s.shown(ctx, sites...)
 }
 
 // Create checks a new site and stores it. A site that does not pass is not stored.
@@ -189,7 +193,14 @@ func (s *Service) Switch(ctx context.Context, id string, on bool) (core.IndexerS
 		return core.IndexerSite{}, err
 	}
 	stored, err := s.Store.GetIndexerSite(ctx, id)
-	return stored.IndexerSite, err
+	if err != nil {
+		return core.IndexerSite{}, err
+	}
+	sites, err := s.shown(ctx, stored.IndexerSite)
+	if err != nil {
+		return core.IndexerSite{}, err
+	}
+	return sites[0], nil
 }
 
 // Test calls a stored site also when it waits, and keeps what comes of it.

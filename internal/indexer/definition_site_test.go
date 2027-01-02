@@ -487,20 +487,59 @@ func TestAnOlderVersionWroteOverTheSealedSettings(t *testing.T) {
 // The definition needs web pages, which a later version can read. After a step back from it,
 // the site says so and gets no call. The next upgrade tries it at once (SD-12).
 func TestStepBackFromAVersionThatCanMore(t *testing.T) {
+	// It is no failure of the site, and causes no alert.
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		site := h.createAlpha(t)
+		other := h.create(t, indexer.Settings{Protocol: core.IndexerTorznab, Name: "Other", Address: "https://other.test/api"})
 		row := h.store.rows[site.ID]
 		row.DefinitionContent = []byte(strings.Replace(alpha, ", response: {type: json}", "", 1))
+		// The version before this one still noted it as a failure.
+		row.Failure = &core.IndexerFailure{Count: 3, Since: time.Now(), Reason: "unreadable_definition", WaitUntil: time.Now()}
 		h.store.rows[site.ID] = row
+		h.world.failures = map[string]error{"https://other.test/api": &core.IndexerError{Operation: "search", Kind: core.IndexerUnauthorized}}
+		if _, err := h.service.Test(t.Context(), other.ID); err == nil {
+			t.Fatal("the other site works")
+		}
 		before := len(h.world.all())
 		h.watch(t, 3*time.Hour)
-		failure := h.failure(t, site.ID)
-		if failure.Reason != "unreadable_definition" || failure.Count < 2 || failure.Count > 12 || len(h.world.all()) != before {
-			t.Errorf("the failure is %+v with %d calls", failure, len(h.world.all())-before)
+		for _, call := range h.world.all()[before:] {
+			if call.address != "https://other.test/api" {
+				t.Errorf("a call to %s", call.address)
+			}
+		}
+		if count := h.store.rows[site.ID].Failure.Count; count != 3 {
+			t.Errorf("%d failures, want no new one", count)
 		}
 		if text := h.logs.String(); strings.Contains(text, "could not be checked") {
 			t.Errorf("each check writes into the log: %s", text)
+		}
+		sites, err := h.service.List(t.Context(), "", 10)
+		for _, one := range sites {
+			if isNewer := one.ID == site.ID; one.Definition != nil && one.Definition.NeedsNewer != isNewer || isNewer && one.Failure != nil {
+				t.Errorf("the list has %+v with %+v", one, one.Definition)
+			}
+		}
+		if err != nil || len(sites) != 2 {
+			t.Errorf("%d sites, %v", len(sites), err)
+		}
+		// It neither alerts nor hides that no other site answers.
+		causes, err := h.service.AlertCauses(t.Context())
+		if err != nil || len(causes) != 2 || causes[0].Subject != other.ID || causes[1].Kind != core.AlertNoIndexerAnswers || causes[1].Presence != core.AlertPresent {
+			t.Errorf("the causes of alerts are %+v, %v", causes, err)
+		}
+		if _, err = h.service.SearchSite(t.Context(), site.ID, anything, time.Now().Add(28*time.Second)); !errors.Is(err, core.ErrIndexerNoSearch) {
+			t.Errorf("a search: %v", err)
+		}
+		if _, err = h.service.Test(t.Context(), site.ID); indexer.FailureReason(err) != "needs_newer_version" {
+			t.Errorf("Test: %v", err)
+		}
+		switched, err := h.service.Switch(t.Context(), site.ID, false)
+		if err != nil || !switched.Definition.NeedsNewer {
+			t.Errorf("Switch: %+v, %v", switched.Definition, err)
+		}
+		if _, err = h.service.Switch(t.Context(), site.ID, true); err != nil {
+			t.Fatal(err)
 		}
 
 		row = h.store.rows[site.ID]

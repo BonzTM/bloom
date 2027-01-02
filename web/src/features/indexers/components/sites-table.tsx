@@ -84,7 +84,8 @@ export function SitesTable({
                   >
                     Edit <span className="visually-hidden">{site.name}</span>
                   </button>
-                  {site.enabled ? (
+                  {site.enabled &&
+                  site.definition?.needs_newer_version !== true ? (
                     <button
                       type="button"
                       aria-disabled={testing !== undefined}
@@ -134,6 +135,13 @@ export function SitesTable({
 function SiteBadge({ site }: Readonly<{ site: IndexerSite }>): ReactNode {
   if (!site.enabled) {
     return <span className="badge badge-neutral">Off</span>;
+  }
+  if (site.definition?.needs_newer_version === true) {
+    return (
+      <span className="badge badge-neutral">
+        Needs a newer version of Bloom
+      </span>
+    );
   }
   return site.failure === undefined ? (
     <span className="badge badge-success">Works</span>

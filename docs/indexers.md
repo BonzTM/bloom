@@ -133,6 +133,10 @@ Bloom then checks the site with its next regular call, which can be up to 15 min
 does not wait: it asks the site now, and a good answer ends the wait. A restart of Bloom keeps the
 waits.
 
+**Needs a newer version of Bloom** is no failure. It stands at a site whose definition only a later version
+can use, for example after you went back one version. Bloom does not call the site, and tries it again after
+the next upgrade.
+
 ## Definitions of sites without an API
 
 Many sites have no API. A definition tells Bloom how to read the pages of one of them. Bloom keeps
