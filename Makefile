@@ -73,9 +73,12 @@ test: ## Run all tests.
 
 # modernc.org/sqlite/lib is SQLite's C code translated to Go. Instrumenting it
 # checks nothing of ours and slows every query many times over, until the suite
-# nears its timeout. Everything else, the driver around it included, stays checked.
+# nears its timeout. The same holds for libc and memory, the C library below it. So a race
+# inside these three packages is not found. Everything else, the driver around them
+# included, stays checked.
 race: ## Run all tests under the race detector.
-	go test -race -timeout 20m -gcflags='modernc.org/sqlite/lib=-race=false' ./...
+	go test -race -timeout 20m -gcflags='modernc.org/sqlite/lib=-race=false' \
+		-gcflags='modernc.org/libc=-race=false' -gcflags='modernc.org/memory=-race=false' ./...
 
 cover: ## Write cover.out and print total coverage (atomic mode is race-safe).
 	go test -covermode=atomic -coverprofile=cover.out ./...
