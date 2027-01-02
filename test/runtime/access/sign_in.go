@@ -53,6 +53,7 @@ var keyMayChange = map[string]keyMay{
 	"roles":                              anything,
 	"title_availability_subscriptions":   anything,
 	"title_subscription_kinds":           anything,
+	"trail_steps":                        anything,
 	"watches":                            anything,
 }
 

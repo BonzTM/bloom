@@ -780,24 +780,29 @@ WHERE (CAST($1 AS INTEGER) = 0 OR requester_account_id = $2)
              OR (CAST($5 AS INTEGER) = 1 AND cancelled_at IS NOT NULL))))
   AND (CAST($6 AS INTEGER) = 0 OR kind = $7)
   AND (CAST($8 AS INTEGER) = 0
-       OR created_at < $9
-       OR (created_at = $9 AND id < $10))
+       OR (provider = $9 AND provider_id = $10))
+  AND (CAST($11 AS INTEGER) = 0
+       OR created_at < $12
+       OR (created_at = $12 AND id < $13))
 ORDER BY created_at DESC, id DESC
-LIMIT $11
+LIMIT $14
 `
 
 type ListRequestsParams struct {
-	HasRequester   int32
-	RequesterID    string
-	HasStatus      int32
-	StatusFilter   string
-	Cancelled      int32
-	HasKind        int32
-	KindFilter     string
-	HasCursor      int32
-	AfterCreatedAt time.Time
-	AfterID        string
-	PageSize       int32
+	HasRequester    int32
+	RequesterID     string
+	HasStatus       int32
+	StatusFilter    string
+	Cancelled       int32
+	HasKind         int32
+	KindFilter      string
+	HasTitle        int32
+	TitleProvider   string
+	TitleProviderID string
+	HasCursor       int32
+	AfterCreatedAt  time.Time
+	AfterID         string
+	PageSize        int32
 }
 
 func (q *Queries) ListRequests(ctx context.Context, arg ListRequestsParams) ([]Request, error) {
@@ -809,6 +814,9 @@ func (q *Queries) ListRequests(ctx context.Context, arg ListRequestsParams) ([]R
 		arg.Cancelled,
 		arg.HasKind,
 		arg.KindFilter,
+		arg.HasTitle,
+		arg.TitleProvider,
+		arg.TitleProviderID,
 		arg.HasCursor,
 		arg.AfterCreatedAt,
 		arg.AfterID,
@@ -876,24 +884,29 @@ WHERE (CAST($1 AS INTEGER) = 0 OR requester_account_id = $2)
              OR (CAST($5 AS INTEGER) = 1 AND cancelled_at IS NOT NULL))))
   AND (CAST($6 AS INTEGER) = 0 OR kind = $7)
   AND (CAST($8 AS INTEGER) = 0
-       OR created_at > $9
-       OR (created_at = $9 AND id > $10))
+       OR (provider = $9 AND provider_id = $10))
+  AND (CAST($11 AS INTEGER) = 0
+       OR created_at > $12
+       OR (created_at = $12 AND id > $13))
 ORDER BY created_at, id
-LIMIT $11
+LIMIT $14
 `
 
 type ListRequestsOldestParams struct {
-	HasRequester   int32
-	RequesterID    string
-	HasStatus      int32
-	StatusFilter   string
-	Cancelled      int32
-	HasKind        int32
-	KindFilter     string
-	HasCursor      int32
-	AfterCreatedAt time.Time
-	AfterID        string
-	PageSize       int32
+	HasRequester    int32
+	RequesterID     string
+	HasStatus       int32
+	StatusFilter    string
+	Cancelled       int32
+	HasKind         int32
+	KindFilter      string
+	HasTitle        int32
+	TitleProvider   string
+	TitleProviderID string
+	HasCursor       int32
+	AfterCreatedAt  time.Time
+	AfterID         string
+	PageSize        int32
 }
 
 func (q *Queries) ListRequestsOldest(ctx context.Context, arg ListRequestsOldestParams) ([]Request, error) {
@@ -905,6 +918,9 @@ func (q *Queries) ListRequestsOldest(ctx context.Context, arg ListRequestsOldest
 		arg.Cancelled,
 		arg.HasKind,
 		arg.KindFilter,
+		arg.HasTitle,
+		arg.TitleProvider,
+		arg.TitleProviderID,
 		arg.HasCursor,
 		arg.AfterCreatedAt,
 		arg.AfterID,

@@ -85,7 +85,10 @@ func (s *requests) createSQLiteRequest(
 		if err := insertSQLiteRequest(ctx, q, request); err != nil {
 			return err
 		}
-		return insertSQLiteNotificationEvents(ctx, q, events)
+		if err := insertSQLiteNotificationEvents(ctx, q, events); err != nil {
+			return err
+		}
+		return recordCreation(ctx, sqliteTrailWriter(q), events)
 	})
 }
 
@@ -117,7 +120,10 @@ func (s *requests) createPostgresRequest(
 		if err := insertPostgresRequest(ctx, q, request); err != nil {
 			return err
 		}
-		return insertPostgresNotificationEvents(ctx, q, events)
+		if err := insertPostgresNotificationEvents(ctx, q, events); err != nil {
+			return err
+		}
+		return recordCreation(ctx, postgresTrailWriter(q), events)
 	})
 }
 
@@ -325,6 +331,9 @@ func (s *requests) listSQLiteRequests(ctx context.Context, filter core.RequestLi
 	if filter.Kind != nil {
 		params.HasKind, params.KindFilter = 1, string(*filter.Kind)
 	}
+	if filter.ProviderID != "" {
+		params.HasTitle, params.TitleProvider, params.TitleProviderID = 1, string(filter.Provider), filter.ProviderID
+	}
 	if filter.After != nil {
 		params.HasCursor, params.AfterCreatedAt, params.AfterID = 1, formatSQLiteTime(filter.After.CreatedAt), filter.After.ID
 	}
@@ -374,6 +383,9 @@ func (s *requests) listPostgresRequests(ctx context.Context, filter core.Request
 	}
 	if filter.Kind != nil {
 		params.HasKind, params.KindFilter = 1, string(*filter.Kind)
+	}
+	if filter.ProviderID != "" {
+		params.HasTitle, params.TitleProvider, params.TitleProviderID = 1, string(filter.Provider), filter.ProviderID
 	}
 	if filter.After != nil {
 		params.HasCursor, params.AfterCreatedAt, params.AfterID = 1, core.NormalizeTime(filter.After.CreatedAt), filter.After.ID
@@ -437,6 +449,9 @@ func (s *requests) transitionRequest(
 		return core.MediaRequest{}, core.ErrInvalidArgument
 	}
 	err = withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
+		if keepErr := s.keepKnownSteps(ctx, tx, id); keepErr != nil {
+			return keepErr
+		}
 		if transitionErr := s.transition(ctx, tx, id, from, to, actorID, reason, decidedAt, dispatchedAt); transitionErr != nil {
 			return transitionErr
 		}
@@ -444,7 +459,7 @@ func (s *requests) transitionRequest(
 		if eventErr != nil {
 			return eventErr
 		}
-		return s.insertNotificationEvent(ctx, tx, event)
+		return s.recordChange(ctx, tx, transitionStep(to), event)
 	})
 	if err != nil {
 		return core.MediaRequest{}, err
@@ -468,7 +483,7 @@ func (s *requests) RecordRequestDispatch(
 		if eventErr != nil {
 			return eventErr
 		}
-		return s.insertNotificationEvent(ctx, tx, event)
+		return s.recordChange(ctx, tx, core.StepSent, event)
 	})
 	if err != nil {
 		return core.MediaRequest{}, err
@@ -576,7 +591,7 @@ func (s *requests) FailRequestDispatch(
 		if eventErr != nil {
 			return eventErr
 		}
-		return s.insertNotificationEvent(ctx, tx, event)
+		return s.recordChange(ctx, tx, core.StepSendFailed, event)
 	})
 	if err != nil {
 		return core.MediaRequest{}, err

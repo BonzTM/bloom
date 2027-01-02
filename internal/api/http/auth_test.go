@@ -25,6 +25,7 @@ import (
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/telemetry"
 	"github.com/BonzTM/bloom/internal/testutil"
+	"github.com/BonzTM/bloom/internal/trail"
 )
 
 type authAccountStore struct {
@@ -445,7 +446,7 @@ func newAuthHarnessConfigured(
 		Web: web, Identity: identity, Accounts: store,
 		Authorizer: authorization, Roles: authorization, AccountAdmin: accountAdmin,
 		MediaServerReader: mediaServers, MediaServerManager: mediaServers,
-		Modules: modules, IndexerSites: indexerSites, Connections: connections, Alerts: alerts, DownloadManagerReader: downloadManagers, DownloadManagerManager: downloadManagers,
+		Modules: modules, Trails: &trail.Service{}, IndexerSites: indexerSites, Connections: connections, Alerts: alerts, DownloadManagerReader: downloadManagers, DownloadManagerManager: downloadManagers,
 		InviteReader: invites, InviteManager: invites, PlaybackReader: playback, ActivityReader: activity,
 		SessionController: &fakeSessionController{}, WatchDeleter: &fakeWatchDeleter{},
 		Exclusions: exclusions, Imports: imports, StatsReader: stats,

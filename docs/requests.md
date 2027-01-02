@@ -77,6 +77,17 @@ stateDiagram-v2
 - **Close** ends a request that will not arrive. The person is told and can ask again.
 - Closing or deleting a request removes nothing from Radarr, Sonarr, or the library.
 
+### The steps of a request
+
+Bloom records each step of a request with its time: requested, approved, sent, available, and how
+it ended. When the download manager does not take a title, the step says why, and names the
+manager. The steps stay as long as the request, and a deleted request takes them along.
+
+They are in the API for now: `GET /api/v1/titles/{kind}/tmdb/{number}/trail`. People see the steps
+of their own requests, without names. With `requests.approve`, they see those of everybody, with
+the connection and the person who asked. A request from before this record has the times that Bloom
+still knows. A step without a time was not recorded.
+
 ## When a title is available
 
 By default, a title is available when the media server has it. A season is available when

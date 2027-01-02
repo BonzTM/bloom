@@ -558,7 +558,9 @@ func (s *Service) TitlePresence(
 	for _, server := range servers {
 		found, lookupErr := s.serverTitlePresence(ctx, server, kind, provider, providerID, seasons)
 		if lookupErr != nil {
-			return core.TitlePresence{}, lookupErr
+			return core.TitlePresence{}, &core.ConnectionError{
+				Connection: core.Connection{Kind: core.ConnectionMediaServer, ID: server.ID, Name: server.Name}, Err: lookupErr,
+			}
 		}
 		presence.Merge(found)
 		if presence.Found && kind == core.MediaKindMovie {

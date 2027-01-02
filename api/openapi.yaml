@@ -3070,6 +3070,28 @@ paths:
         "503": { $ref: "#/components/responses/MetadataNotConfigured" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/titles/{kind}/{provider}/{provider_id}/trail:
+    get:
+      tags: [requests]
+      operationId: getTitleTrail
+      summary: List the steps of each request for a title, with their times.
+      description: |
+        Requires `requests.read.own` or `requests.approve`. Without `requests.approve`, only
+        the requests of the signed-in account are in it, and the names of connections and of
+        people are left out. A title without such a request answers `404`, also when somebody
+        else has requested it. The steps are kept as long as the request.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [movie, series] } }
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [tmdb] } }
+        - { name: provider_id, in: path, required: true, schema: { type: string, pattern: "^[1-9][0-9]{0,19}$" } }
+      responses:
+        "200": { description: "The requests, newest first, at most 50.", content: { application/json: { schema: { $ref: "#/components/schemas/TitleTrail" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/titles/{provider}/{provider_id}/subscription:
     post:
       tags: [notifications]
@@ -7574,6 +7596,64 @@ components:
         since: { type: string, format: date-time, description: When the failure began. }
         opened_at: { type: string, format: date-time }
         quiet: { type: boolean, description: Whether the failure was away at the last look. The alert ends when that lasts 15 minutes. }
+    TitleTrail:
+      type: object
+      required: [items, truncated]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/TrailItem" }
+        truncated: { type: boolean, description: Whether there are older requests than these. }
+    TrailItem:
+      type: object
+      required: [request_id, title, year, status, seasons, steps]
+      additionalProperties: false
+      properties:
+        request_id: { type: string, format: uuid }
+        title: { type: string }
+        year: { type: integer }
+        requester_username: { type: string, description: Absent without `requests.approve`. }
+        status: { type: string, enum: [pending, approved, declined, processing, available, failed, cancelled] }
+        seasons: { type: array, items: { type: integer } }
+        steps:
+          type: array
+          description: Oldest first.
+          items: { $ref: "#/components/schemas/TrailStep" }
+    TrailStep:
+      type: object
+      required: [step]
+      additionalProperties: false
+      properties:
+        step:
+          type: string
+          enum: [requested, approved, sent, send_failed, available, failed, declined, cancelled, closed]
+          description: |
+            `sent` means that the download manager took the title, and `send_failed` that it
+            did not. `failed` means that Bloom gave up on a title that it had sent.
+        at:
+          type: string
+          format: date-time
+          description: Absent when Bloom did not record the time, for example for an older request.
+        failure:
+          type: string
+          enum: [unreachable, unauthorized, refused, not_found, malformed, internal]
+          description: |
+            Why `send_failed` or `failed` happened. Absent when Bloom did not record it.
+            `not_found` means that the service does not know the title or an option of the
+            request profile. `internal` means trouble inside Bloom.
+        connection:
+          type: object
+          description: |
+            The outside service that took part, with the name that it had then. Absent without
+            `requests.approve`, and when Bloom did not record it.
+          required: [kind, id, name]
+          additionalProperties: false
+          properties:
+            kind: { type: string, enum: [download_manager, media_server] }
+            id: { type: string, format: uuid }
+            name: { type: string }
     ConnectionsResponse:
       type: object
       required: [items]

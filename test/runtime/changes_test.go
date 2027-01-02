@@ -89,6 +89,10 @@ func (s *site) workerChanges(before, after records.Snapshot, sent ...int) []reco
 			common = append(common, records.Expected{Table: table, What: what, Reason: "the calendar reads the release dates"})
 		}
 	}
+	common = append(common, records.Expected{
+		Table: "trail_steps", What: records.NewRow, Reason: "a request that is sent gets its step",
+		Only: func(_, row records.Row) bool { return text(row["step"]) == "sent" },
+	})
 	expected := slices.Concat(common, countedChanges(before), waitingChanges(before), interruptedChanges(before), releasedLocks(before))
 	for _, number := range sent {
 		expected = append(expected, s.sentChanges(after, number)...)

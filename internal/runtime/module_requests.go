@@ -44,6 +44,7 @@ func requestsModule(parts requestParts) module {
 		},
 		workers:     []worker{{name: "fulfilment", run: parts.fulfilment.Run}},
 		connections: []core.ConnectionChecker{parts.downloadManagers},
+		trail:       []core.TrailSource{parts.service},
 		provides:    []capability{capabilityRequestStates, capabilityOwnedRatings},
 		needs:       []capability{capabilityMetadata, capabilityMediaServers},
 	}

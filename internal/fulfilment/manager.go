@@ -276,6 +276,7 @@ func (m *Manager) dispatch(ctx context.Context, request core.MediaRequest) error
 	}
 	at := core.NormalizeTime(m.deps.Clock.Now())
 	event := lifecycleEvent(request, core.RequestEventDispatched, core.RequestProcessing, "", at)
+	event.Connection = m.managerOf(ctx, request)
 	updated, err := m.deps.Dispatch.RecordRequestDispatch(ctx, request.ID, request.DispatchLeaseToken, itemID, at, event)
 	if err != nil {
 		return fmt.Errorf("record dispatched request %s: %w", request.ID, err)
@@ -423,6 +424,8 @@ func (m *Manager) fail(
 	}
 	at := core.NormalizeTime(m.deps.Clock.Now())
 	event := lifecycleEvent(request, core.RequestEventFailed, core.RequestFailed, reason, at)
+	event.Failure = core.TrailFailureOf(cause)
+	event.Connection = m.failedConnection(ctx, request, cause)
 	updated, err := m.deps.Writer.FinishDispatchedRequest(ctx, request, core.RequestFailed, reason, at, event)
 	if err != nil {
 		return errors.Join(cause, fmt.Errorf("mark request failed: %w", err))
@@ -440,6 +443,7 @@ func (m *Manager) failDispatch(
 	}
 	at := core.NormalizeTime(m.deps.Clock.Now())
 	event := lifecycleEvent(request, core.RequestEventFailed, core.RequestFailed, reason, at)
+	event.Failure, event.Connection = core.TrailFailureOf(cause), m.managerOf(ctx, request)
 	updated, err := m.deps.Dispatch.FailRequestDispatch(
 		ctx, request.ID, request.DispatchLeaseToken, reason, at, event,
 	)
@@ -449,6 +453,31 @@ func (m *Manager) failDispatch(
 	m.deps.Events.PublishRequestEvent(ctx, event)
 	m.audit(ctx, updated, "request.fail", telemetry.AuditFailure, "dispatch")
 	return fmt.Errorf("fail request %s: %w", request.ID, cause)
+}
+
+// managerOf names the download manager of a request for the trail. Without its
+// name the step still has the identifier.
+func (m *Manager) managerOf(ctx context.Context, request core.MediaRequest) *core.Connection {
+	connection := &core.Connection{Kind: core.ConnectionDownloadManager, ID: request.DownloadManagerID}
+	record, err := m.deps.Managers.GetDownloadManager(ctx, request.DownloadManagerID)
+	if err != nil {
+		m.deps.Logger.WarnContext(ctx, "name the download manager of a request", "request_id", request.ID, "error", err)
+		return connection
+	}
+	connection.Name = record.Name
+	return connection
+}
+
+// failedConnection names the service that a check failed at, or nothing when that is
+// not clear.
+func (m *Manager) failedConnection(ctx context.Context, request core.MediaRequest, cause error) *core.Connection {
+	if named, ok := errors.AsType[*core.ConnectionError](cause); ok {
+		return &named.Connection
+	}
+	if _, ok := errors.AsType[*core.DownloadManagerError](cause); ok || errors.Is(cause, core.ErrDownloadItemMissing) {
+		return m.managerOf(ctx, request)
+	}
+	return nil
 }
 
 func lifecycleEvent(

@@ -65,6 +65,8 @@ sql:
       - internal/db/queries/stats_sqlite.sql
       - internal/db/queries/requests.sql
       - internal/db/queries/requests_sqlite.sql
+      - internal/db/queries/trail.sql
+      - internal/db/queries/trail_sqlite.sql
       - internal/db/queries/title_availability_sqlite.sql
     gen:
       go:
@@ -130,6 +132,8 @@ sql:
       - internal/db/queries/stats_postgres.sql
       - internal/db/queries/requests.sql
       - internal/db/queries/requests_postgres.sql
+      - internal/db/queries/trail.sql
+      - internal/db/queries/trail_postgres.sql
       - internal/db/queries/title_availability_postgres.sql
     gen:
       go:

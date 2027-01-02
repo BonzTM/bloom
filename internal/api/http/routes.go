@@ -225,8 +225,11 @@ func (s *Server) routeAvailable(route apiRoute) bool {
 		(s.notificationReader == nil || s.notificationManager == nil || s.notificationTester == nil) {
 		return false
 	}
-	if (route.path == "/api/v1/me/notification-preferences" || strings.HasPrefix(route.path, "/api/v1/titles/")) &&
+	if (route.path == "/api/v1/me/notification-preferences" || strings.HasSuffix(route.path, "/subscription")) &&
 		s.notificationRouting == nil {
+		return false
+	}
+	if strings.HasSuffix(route.path, "/trail") && s.trails == nil {
 		return false
 	}
 	if strings.HasPrefix(route.path, "/api/v1/me/followed-titles") && s.followedTitles == nil {

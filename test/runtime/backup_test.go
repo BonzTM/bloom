@@ -102,6 +102,7 @@ var laterRecords = []string{
 		FROM accounts LIMIT 1`,
 	`INSERT INTO problem_report_comments (id, report_id, body, created_at) SELECT '00000000-0000-4000-8000-0000000000cc', id, 'Seen', created_at FROM problem_reports LIMIT 1`,
 	`INSERT INTO restores (id, backup_created_at, restored_at) VALUES ('00000000-0000-4000-8000-0000000000dd', '2026-03-04T05:06:07.000000Z', '2026-03-04T05:06:07.100000Z')`,
+	`INSERT INTO trail_steps (id, request_id, step, occurred_at) SELECT '00000000-0000-4000-8000-0000000000dd', id, 'requested', created_at FROM requests LIMIT 1`,
 	`INSERT INTO title_subscription_kinds (account_id, provider, provider_id, kind, created_at)
 		SELECT account_id, provider, provider_id, 'series', created_at FROM title_availability_subscriptions LIMIT 1`,
 }

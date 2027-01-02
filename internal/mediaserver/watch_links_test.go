@@ -31,8 +31,12 @@ func TestTitlePresenceCombinesServers(t *testing.T) {
 	}
 	failure := errors.New("server down")
 	adapter.err = failure
-	if _, err := service.TitlePresence(t.Context(), core.MediaKindSeries, core.MetadataProviderTMDB, "1", []int{1}); !errors.Is(err, failure) {
+	_, err = service.TitlePresence(t.Context(), core.MediaKindSeries, core.MetadataProviderTMDB, "1", []int{1})
+	if !errors.Is(err, failure) {
 		t.Fatalf("TitlePresence error = %v, want %v", err, failure)
+	}
+	if named, ok := errors.AsType[*core.ConnectionError](err); !ok || named.Connection.ID == "" || named.Connection.Name == "" {
+		t.Errorf("TitlePresence error %v does not name the server", err)
 	}
 }
 

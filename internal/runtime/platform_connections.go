@@ -25,6 +25,7 @@ import (
 	requestapp "github.com/BonzTM/bloom/internal/request"
 	"github.com/BonzTM/bloom/internal/secrets"
 	"github.com/BonzTM/bloom/internal/telemetry"
+	"github.com/BonzTM/bloom/internal/trail"
 )
 
 func mediaServerDependencies(
@@ -260,4 +261,14 @@ func contactDependencies(
 		return nil, fmt.Errorf("build contact service: %w", err)
 	}
 	return service, nil
+}
+
+// trailDependency reads trails. It learns which modules have items when the module
+// list is complete.
+func trailDependency(pool *sql.DB, cfg config.Config) (*trail.Service, error) {
+	store, err := db.NewTrailStore(pool, cfg.Database.Driver)
+	if err != nil {
+		return nil, fmt.Errorf("build trail store: %w", err)
+	}
+	return trail.NewService(store)
 }

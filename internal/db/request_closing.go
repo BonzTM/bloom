@@ -54,6 +54,9 @@ func (s *requests) CancelRequest(
 		if err := s.cancelRequest(ctx, tx, id, actorID, at); err != nil {
 			return err
 		}
+		if err := s.trailWriter(tx)(ctx, id, core.TrailStep{Name: core.StepCancelled, At: &at}); err != nil {
+			return err
+		}
 		if len(events) == 0 {
 			return nil
 		}
@@ -102,6 +105,9 @@ func (s *requests) CloseRequest(
 		return core.MediaRequest{}, core.ErrInvalidArgument
 	}
 	err := withTransaction(ctx, s.pool, func(tx *sql.Tx) error {
+		if err := s.keepKnownSteps(ctx, tx, id); err != nil {
+			return err
+		}
 		if err := s.closeRequest(ctx, tx, id, actorID, reason, at); err != nil {
 			return err
 		}
@@ -109,7 +115,7 @@ func (s *requests) CloseRequest(
 		if err != nil {
 			return err
 		}
-		return s.insertNotificationEvent(ctx, tx, event)
+		return s.recordChange(ctx, tx, core.StepClosed, event)
 	})
 	if err != nil {
 		return core.MediaRequest{}, err

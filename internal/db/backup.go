@@ -37,7 +37,7 @@ var backupTables = []string{
 	"playback_notification_emissions", "problem_report_comments", "problem_reports",
 	"request_profile_tags", "request_profiles", "request_seasons", "requests", "restores", "role_permissions",
 	"role_request_quotas", "roles", "sessions", "title_availability_subscriptions",
-	"title_subscription_kinds", "watch_positions", "watch_segments", "watches",
+	"title_subscription_kinds", "trail_steps", "watch_positions", "watch_segments", "watches",
 }
 
 // backupLockWait bounds the wait for a migration that runs at the same time.

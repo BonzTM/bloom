@@ -713,6 +713,17 @@ type TitleSubscriptionKind struct {
 	DetailsAt   sql.NullString
 }
 
+type TrailStep struct {
+	ID             string
+	RequestID      sql.NullString
+	Step           string
+	OccurredAt     string
+	Failure        string
+	ConnectionKind string
+	ConnectionID   string
+	ConnectionName string
+}
+
 type Watch struct {
 	ID                        string
 	MediaServerID             string

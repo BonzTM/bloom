@@ -123,6 +123,8 @@ WHERE (CAST(sqlc.arg(has_requester) AS INTEGER) = 0 OR requester_account_id = sq
            AND ((CAST(sqlc.arg(cancelled) AS INTEGER) = 0 AND cancelled_at IS NULL)
              OR (CAST(sqlc.arg(cancelled) AS INTEGER) = 1 AND cancelled_at IS NOT NULL))))
   AND (CAST(sqlc.arg(has_kind) AS INTEGER) = 0 OR kind = sqlc.arg(kind_filter))
+  AND (CAST(sqlc.arg(has_title) AS INTEGER) = 0
+       OR (provider = sqlc.arg(title_provider) AND provider_id = sqlc.arg(title_provider_id)))
   AND (CAST(sqlc.arg(has_cursor) AS INTEGER) = 0
        OR created_at < sqlc.arg(after_created_at)
        OR (created_at = sqlc.arg(after_created_at) AND id < sqlc.arg(after_id)))
@@ -142,6 +144,8 @@ WHERE (CAST(sqlc.arg(has_requester) AS INTEGER) = 0 OR requester_account_id = sq
            AND ((CAST(sqlc.arg(cancelled) AS INTEGER) = 0 AND cancelled_at IS NULL)
              OR (CAST(sqlc.arg(cancelled) AS INTEGER) = 1 AND cancelled_at IS NOT NULL))))
   AND (CAST(sqlc.arg(has_kind) AS INTEGER) = 0 OR kind = sqlc.arg(kind_filter))
+  AND (CAST(sqlc.arg(has_title) AS INTEGER) = 0
+       OR (provider = sqlc.arg(title_provider) AND provider_id = sqlc.arg(title_provider_id)))
   AND (CAST(sqlc.arg(has_cursor) AS INTEGER) = 0
        OR created_at > sqlc.arg(after_created_at)
        OR (created_at = sqlc.arg(after_created_at) AND id > sqlc.arg(after_id)))

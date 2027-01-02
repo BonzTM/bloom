@@ -46,17 +46,23 @@ type dispatchFixture struct {
 
 func runStaleDispatchEngineTests(t *testing.T, pool *sql.DB, driver config.Driver, accounts core.AccountStore) {
 	t.Helper()
+	f := newDispatchFixture(t, pool, driver, accounts, "stale")
+	t.Run("a stopped dispatch keeps its manager", func(t *testing.T) { testStoppedDispatch(t, f) })
+	t.Run("a paused claim does not use old data", func(t *testing.T) { testPausedClaim(t, f) })
+	t.Run("a check ends only its own dispatch", func(t *testing.T) { testStaleCheck(t, f) })
+}
+
+func newDispatchFixture(t *testing.T, pool *sql.DB, driver config.Driver, accounts core.AccountStore, prefix string) *dispatchFixture {
+	t.Helper()
 	now := core.NormalizeTime(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
-	f := &dispatchFixture{now: now, accountID: requestTestAccount(t, accounts, now, "stale").ID}
+	f := &dispatchFixture{now: now, accountID: requestTestAccount(t, accounts, now, prefix).ID}
 	var requestErr, profileErr, managerErr error
 	f.RequestReader, f.writer, _, _, _, requestErr = db.NewRequestStores(pool, driver)
 	f.profiles, f.profileWriter, profileErr = db.NewRequestProfileStores(pool, driver)
 	f.managers, f.managerWriter, managerErr = db.NewDownloadManagerStores(pool, driver)
 	must(t, errors.Join(requestErr, profileErr, managerErr))
 	f.availabilityStore = f.writer.(availabilityStore) //nolint:errcheck // A panic fails the test.
-	t.Run("a stopped dispatch keeps its manager", func(t *testing.T) { testStoppedDispatch(t, f) })
-	t.Run("a paused claim does not use old data", func(t *testing.T) { testPausedClaim(t, f) })
-	t.Run("a check ends only its own dispatch", func(t *testing.T) { testStaleCheck(t, f) })
+	return f
 }
 
 // Spec 0002, AC-2: one request ends up at its manager once, also when Bloom

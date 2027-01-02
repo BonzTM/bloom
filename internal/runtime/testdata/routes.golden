@@ -196,6 +196,7 @@ GET /api/v1/stats/patterns access=permission permission=stats.read.all also= any
 GET /api/v1/stats/titles access=permission permission=stats.read.all also= any=[] authRequired
 GET /api/v1/stats/users access=permission permission=stats.read.all also= any=[] authRequired
 GET /api/v1/stats/users/{media_server_id}/{media_user_id} access=permission permission=stats.read.all also= any=[] authRequired
+GET /api/v1/titles/{kind}/{provider}/{provider_id}/trail access=permission permission= also= any=[requests.read.own requests.approve] authRequired
 POST /api/v1/titles/{provider}/{provider_id}/subscription access=permission permission=notifications.manage.own also= any=[] authRequired
 DELETE /api/v1/titles/{provider}/{provider_id}/subscription access=permission permission=notifications.manage.own also= any=[] authRequired
 GET /api/v1/version access=public permission= also= any=[]

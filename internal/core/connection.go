@@ -66,6 +66,17 @@ type Connection struct {
 	Name string
 }
 
+// ConnectionError names the service whose call failed. Its text is the one of the
+// failure, so a name does not get into a log or an answer by accident.
+type ConnectionError struct {
+	Connection Connection
+	Err        error
+}
+
+func (e *ConnectionError) Error() string { return e.Err.Error() }
+
+func (e *ConnectionError) Unwrap() error { return e.Err }
+
 // ConnectionChecker is how an area lets the platform watch its connections.
 type ConnectionChecker interface {
 	Connections(ctx context.Context) ([]Connection, error)
