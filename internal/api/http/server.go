@@ -255,6 +255,8 @@ type Server struct {
 	contacts               accountContacts
 	accountDiscord         core.AccountDiscordManager
 	problemReports         problemReportService
+	backups                backupWriter
+	backupSlot             chan struct{}
 	contactLimiter         *loginLimiter
 	clock                  core.Clock
 	mediaIdentity          mediaIdentity
@@ -339,6 +341,8 @@ type Deps struct {
 	SessionController sessionController
 	// Exclusions supplies cached per-media-server collection settings.
 	Exclusions exclusionManager
+	// Backups writes a backup of every record.
+	Backups backupWriter
 	// Imports supplies history import lifecycle operations.
 	Imports importManager
 	// Catalog supplies library sync commands and type-agnostic reads.
@@ -552,6 +556,8 @@ func newServerState(cfg config.HTTPConfig, deps Deps) *Server {
 		contacts:               deps.Contacts,
 		accountDiscord:         deps.AccountDiscord,
 		problemReports:         deps.ProblemReports,
+		backups:                deps.Backups,
+		backupSlot:             make(chan struct{}, 1),
 		mediaOperationTimeout:  derivedAuthOperationTimeout(cfg.WriteTimeout),
 		clock:                  deps.Clock,
 		mediaIdentity:          deps.MediaIdentity,

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/BonzTM/bloom/internal/backup"
 	"github.com/BonzTM/bloom/internal/buildinfo"
 	"github.com/BonzTM/bloom/internal/config"
+	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/db"
 	"github.com/BonzTM/bloom/internal/secrets"
 	"github.com/BonzTM/bloom/internal/telemetry"
@@ -74,28 +76,49 @@ func isTerminal(out io.Writer) bool {
 }
 
 func writeBackup(ctx context.Context, cfg config.Config, out io.Writer, logger *slog.Logger) (retErr error) {
-	identity, err := backupIdentity(cfg.SecretKey.Bytes())
-	if err != nil {
-		return err
-	}
 	pool, err := db.Open(ctx, cfg.Database, logger)
 	if err != nil {
 		return fmt.Errorf("backup: open database: %w", err)
 	}
 	defer closeCommandDatabase(&retErr, pool, logger, BackupCommand)
-	source, err := db.NewBackupSource(pool, cfg.Database.Driver, logger)
+	maker, err := newBackupMaker(pool, cfg, systemClock{}, logger)
 	if err != nil {
 		return err
 	}
-	written, err := backup.Write(ctx, out, source, systemClock{}, identity)
+	return maker.WriteBackup(ctx, backup.Interruptible(ctx, out))
+}
+
+// backupMaker writes backups for the command and for the API.
+type backupMaker struct {
+	source   core.BackupSource
+	identity backup.Identity
+	clock    core.Clock
+	logger   *slog.Logger
+}
+
+func newBackupMaker(pool *sql.DB, cfg config.Config, clock core.Clock, logger *slog.Logger) (*backupMaker, error) {
+	identity, err := backupIdentity(cfg.SecretKey.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	source, err := db.NewBackupSource(pool, cfg.Database.Driver, logger)
+	if err != nil {
+		return nil, err
+	}
+	return &backupMaker{source: source, identity: identity, clock: clock, logger: logger}, nil
+}
+
+// WriteBackup writes one complete backup of one moment.
+func (m *backupMaker) WriteBackup(ctx context.Context, out io.Writer) error {
+	written, err := backup.Write(ctx, out, m.source, m.clock, m.identity)
 	if err != nil {
 		return err
 	}
 	if written.Unreadable > 0 {
-		logger.WarnContext(ctx, "some stored credentials belong to another BLOOM_SECRET_KEY; "+
+		m.logger.WarnContext(ctx, "some stored credentials belong to another BLOOM_SECRET_KEY; "+
 			"they are in the backup, and Bloom cannot use them", "unreadable", written.Unreadable)
 	}
-	logger.InfoContext(ctx, "backup written", "records", written.Records)
+	m.logger.InfoContext(ctx, "backup written", "records", written.Records)
 	return nil
 }
 

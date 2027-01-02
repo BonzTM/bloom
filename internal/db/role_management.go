@@ -55,6 +55,7 @@ type roleColumnGrants struct {
 	autoApproveRequests  bool
 	handleProblemReports bool
 	manageOwnAPIKeys     bool
+	makeBackups          bool
 }
 
 // splitRoleGrants separates the permissions stored as rows from those in columns.
@@ -70,6 +71,8 @@ func splitRoleGrants(permissions []core.Permission) ([]core.Permission, roleColu
 			columns.handleProblemReports = true
 		case core.PermissionAPIKeysManageOwn:
 			columns.manageOwnAPIKeys = true
+		case core.PermissionAdminBackup:
+			columns.makeBackups = true
 		default:
 			rows = append(rows, permission)
 		}

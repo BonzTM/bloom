@@ -34,6 +34,7 @@ export const knownPermissions = [
   "stats.read.all",
   "admin.settings",
   "admin.roles",
+  "admin.backup",
   "notifications.manage.own",
   "account.manage.own",
   "api_keys.manage.own",

@@ -151,6 +151,11 @@ func zipContent(body []byte) (any, error) {
 	}
 	files := map[string]any{}
 	for _, entry := range archive.File {
+		if entry.Name == "backup.json" {
+			// It has every record of everybody. TestRestore compares them, and a new column
+			// says nothing about who may have the file.
+			return map[string]any{"a backup": true}, nil
+		}
 		file, err := entry.Open()
 		if err != nil {
 			return nil, err

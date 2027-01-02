@@ -41,9 +41,9 @@ type signedIn struct {
 
 // addedPermissions are the ones that a migration gives on purpose, by role.
 var addedPermissions = map[string][]string{
-	// 00041, 00047 and 00049 give them to the owner role, which has every permission
+	// 00041, 00047, 00049, and 00054 give them to the owner role, which has every permission
 	// (docs/upgrading.md).
-	"owner": {"requests.auto_approve", "reports.manage", "api_keys.manage.own"},
+	"owner": {"requests.auto_approve", "reports.manage", "api_keys.manage.own", "admin.backup"},
 }
 
 // upgraded is what an identity becomes: the same, and the added permissions. A newer

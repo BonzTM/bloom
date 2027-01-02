@@ -77,6 +77,7 @@ const LazyNotificationChannelsRoute = lazy(
 );
 const LazyIndexersRoute = lazy(() => import("../routes/indexers-route.js"));
 const LazyModulesRoute = lazy(() => import("../routes/modules-route.js"));
+const LazyBackupRoute = lazy(() => import("../routes/backup-route.js"));
 const LazyImportsRoute = lazy(() => import("../routes/imports-route.js"));
 const LazyLibrariesRoute = lazy(() => import("../routes/libraries-route.js"));
 const LazyPeopleRoute = lazy(() => import("../routes/people-route.js"));
@@ -590,6 +591,16 @@ const routes: RouteObject[] = [
               <RequirePermission anyOf={[permissions.statsReadAll]}>
                 <LazyPage loading="Loading the item…">
                   <LazyItemRoute />
+                </LazyPage>
+              </RequirePermission>
+            ),
+          },
+          {
+            path: "backup",
+            element: (
+              <RequirePermission anyOf={[permissions.adminBackup]}>
+                <LazyPage loading="Loading the backup…">
+                  <LazyBackupRoute />
                 </LazyPage>
               </RequirePermission>
             ),

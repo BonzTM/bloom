@@ -30,6 +30,7 @@ type platformParts struct {
 	mediaServers        *mediaserver.Service
 	accountMediaUsers   *accountmedia.Service
 	signupHelp          core.SignupHelpStore
+	backups             *backupMaker
 	metadata            *metadata.Service
 	ratings             *ratings.Service
 	notifications       *notifyapp.Service
@@ -59,6 +60,7 @@ func platformModule(parts platformParts) module {
 			core.PermissionUsersManage,
 			core.PermissionAdminSettings,
 			core.PermissionAdminRoles,
+			core.PermissionAdminBackup,
 			core.PermissionNotificationsManageOwn,
 			core.PermissionAccountManageOwn,
 			core.PermissionAPIKeysManageOwn,
@@ -106,6 +108,7 @@ func (p *platformParts) addHandlers(deps *httpapi.Deps) {
 	deps.MediaSessions = p.mediaSessions
 	deps.MediaSignIn = p.authority
 	deps.SignupHelp = p.signupHelp
+	deps.Backups = p.backups
 	deps.RoleManager = p.authority
 	deps.AccountRoles = p.authority
 	deps.AccountManager = p.authority
@@ -143,6 +146,10 @@ func wireAccounts(
 	if err != nil {
 		return platformParts{}, fmt.Errorf("build signup help store: %w", err)
 	}
+	backups, err := newBackupMaker(pool, cfg, deps.Clock, logger)
+	if err != nil {
+		return platformParts{}, err
+	}
 	connections, err := connectionMonitor(pool, cfg, deps.Clock, logger)
 	if err != nil {
 		return platformParts{}, err
@@ -163,7 +170,7 @@ func wireAccounts(
 		accounts: accounts, localIdentities: identities, accountAdmin: accountAdmin, authorizer: authorizer,
 		roles: roles, sessions: sessions, authority: authority, accountSessions: accountSessions,
 		mediaIdentity: mediaIdentity, mediaSessions: mediaSessions,
-		mediaServers: mediaServers, accountMediaUsers: accountMediaUsers, signupHelp: signupHelp,
+		mediaServers: mediaServers, accountMediaUsers: accountMediaUsers, signupHelp: signupHelp, backups: backups,
 		connections: connections, switches: switches,
 	}, nil
 }

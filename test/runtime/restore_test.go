@@ -690,4 +690,67 @@ func checkWorksAgain(ctx context.Context, t *testing.T, r *restoreRun) {
 	pending.check(ctx, t, &restored)
 	restored.do(ctx, t, http.StatusCreated, "new-after-restore", http.MethodPost, "/accounts",
 		object{"username": "after-restore", "password": memberPassword, "role_ids": []string{}}, nil)
+	r.checkDownload(ctx, t, &restored)
+}
+
+// checkDownload proves OP-17: only the permission for it gives the backup, the security
+// log has each try, and the file is one that a restore takes.
+func (r *restoreRun) checkDownload(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	var role struct{ ID string }
+	s.do(ctx, t, http.StatusCreated, "settings-role", http.MethodPost, "/roles", object{"name": "only settings", "permissions": []string{"admin.settings"}}, &role)
+	s.do(ctx, t, http.StatusCreated, "settings-account", http.MethodPost, "/accounts",
+		object{"username": "only-settings", "password": memberPassword, "role_ids": []string{role.ID}}, nil)
+	for _, name := range []string{"member", "only-settings"} {
+		client, err := s.bloom.SignIn(ctx, name, memberPassword)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answers(ctx, t, client, http.StatusForbidden, "the backup for "+name, "/backup")
+	}
+	file, err := s.api.Download(ctx, "/backup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.newTarget(ctx, t, "sqlite").restore(ctx, t, *binary, file)
+	// A script of the operator does the same with a key of its own account.
+	if file, err = s.backupScript(ctx, t).Download(ctx, "/backup"); err != nil {
+		t.Fatalf("with an API key: %v", err)
+	}
+	r.newTarget(ctx, t, "sqlite").restore(ctx, t, *binary, file)
+	log, err := os.ReadFile(filepath.Join(s.evidence, "server.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused, sent := 0, 0
+	for line := range strings.Lines(string(log)) {
+		if strings.Contains(line, `"resource":"route:backup"`) && strings.Contains(line, `"result":"denied"`) {
+			refused++
+		}
+		if strings.Contains(line, `"action":"backup.download"`) && strings.Contains(line, `"result":"success"`) {
+			sent++
+		}
+	}
+	if refused != 2 || sent != 2 {
+		t.Errorf("the security log has %d refusals and %d downloads, want 2 and 2", refused, sent)
+	}
+}
+
+// backupScript has a key of an account that can do nothing else, as the guide describes.
+func (s *site) backupScript(ctx context.Context, t *testing.T) *harness.Client {
+	t.Helper()
+	var role struct{ ID string }
+	s.do(ctx, t, http.StatusCreated, "script-role", http.MethodPost, "/roles",
+		object{"name": "backup script", "permissions": []string{"admin.backup", "api_keys.manage.own"}}, &role)
+	s.do(ctx, t, http.StatusCreated, "script-account", http.MethodPost, "/accounts",
+		object{"username": "backup-script", "password": memberPassword, "role_ids": []string{role.ID}}, nil)
+	person, err := s.bloom.SignIn(ctx, "backup-script", memberPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key struct{ Key string }
+	if err = person.Expect(ctx, http.StatusCreated, "script-key", http.MethodPost, "/me/api-keys", object{"name": "Backup"}, &key); err != nil {
+		t.Fatal(err)
+	}
+	return s.bloom.Holder("X-Api-Key", key.Key)
 }

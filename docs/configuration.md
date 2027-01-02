@@ -89,7 +89,7 @@ The required values are required only when single sign-on is on.
 | `BLOOM_PLAYBACK_STORE_TIMEOUT` | `5s` | Limit for each playback database operation. `100ms`-`30s`. |
 | `BLOOM_STATS_CACHE_TTL` | `30s` | How long a report is reused. `0` turns this off. |
 | `BLOOM_LIBRARY_SYNC_INTERVAL` | `1h` | Time between full reads of the libraries. `5m`-`24h`. |
-| `BLOOM_IMPORT_TRANSFER_TIMEOUT` | `10m` | Limit for one import upload or history export. `30s`-`2h`. |
+| `BLOOM_IMPORT_TRANSFER_TIMEOUT` | `10m` | Limit for one import upload, history export, or download of a backup. `30s`-`2h`. |
 | `BLOOM_IMPORT_WORKER_INTERVAL` | `10s` | Time between checks for import jobs. `1s`-`1h`. |
 
 ## Requests and metadata

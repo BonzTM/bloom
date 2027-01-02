@@ -22,6 +22,13 @@ type interruptibleReader struct {
 	in  io.Reader
 }
 
+// Interruptible returns an output for a file or a pipe of the operating system, which
+// ends every write with ctx. A write can still use out after that, so out must not be
+// something that somebody else goes on with, such as the answer to a request.
+func Interruptible(ctx context.Context, out io.Writer) io.Writer {
+	return interruptible{ctx: ctx, out: out}
+}
+
 func (r interruptibleReader) Read(data []byte) (int, error) {
 	own := make([]byte, len(data))
 	read, err := untilDone(r.ctx, func() (int, error) { return r.in.Read(own) })

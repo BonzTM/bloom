@@ -47,6 +47,8 @@ tags:
     description: Local login and server-side browser sessions.
   - name: roles
     description: Permission-based role information.
+  - name: backup
+    description: A file with every record of Bloom.
   - name: accounts
     description: Administrative account reads without credential material.
   - name: problem-reports
@@ -3607,6 +3609,35 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
+  /api/v1/backup:
+    get:
+      tags: [backup]
+      operationId: downloadBackup
+      summary: Download a backup with every record of one moment.
+      description: |
+        Requires `admin.backup`. The ZIP archive has every record of Bloom, as `bloom backup` writes it, and `bloom restore` takes it. Anyone who has it can read names, email addresses, watch history, password hashes, and sign-in sessions. Only stored credentials are encrypted.
+
+        The response is streamed from the database without a temporary file. When the connection ends early, the file is not complete, and a restore refuses it. Each running Bloom sends one backup at a time; another request gets `503` with `Retry-After`. `BLOOM_IMPORT_TRANSFER_TIMEOUT` limits the time of one download.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      responses:
+        "200":
+          description: A complete backup.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+            Set-Cookie: { $ref: "#/components/headers/SetCookie" }
+            Vary: { $ref: "#/components/headers/VaryCaller" }
+            X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+            Content-Disposition:
+              description: Attachment filename in the form `bloom-backup-YYYY-MM-DDTHHMMSSZ.zip`, using UTC.
+              schema: { type: string }
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/BackupBusy" }
+        "405": { $ref: "#/components/responses/AuthMethodNotAllowedGet" }
   /api/v1/exports/watches:
     get:
       tags: [imports]
@@ -4306,6 +4337,11 @@ components:
       schema:
         type: string
         enum: [Cookie]
+    VaryCaller:
+      description: The header that the caller signed in with, which is the session cookie or one of the two for an API key.
+      schema:
+        type: string
+        enum: [Cookie, "X-Api-Key, Authorization"]
     XRequestID:
       description: Correlation identifier generated or echoed by Bloom.
       schema:
@@ -4763,6 +4799,17 @@ components:
         Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
         Set-Cookie: { $ref: "#/components/headers/SetCookie" }
         Vary: { $ref: "#/components/headers/VaryCookie" }
+        X-Request-ID: { $ref: "#/components/headers/XRequestID" }
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    BackupBusy:
+      description: Another download of a backup runs on this Bloom.
+      headers:
+        Cache-Control: { $ref: "#/components/headers/CacheControlNoStore" }
+        Set-Cookie: { $ref: "#/components/headers/SetCookie" }
+        Vary: { $ref: "#/components/headers/VaryCaller" }
         X-Request-ID: { $ref: "#/components/headers/XRequestID" }
         Retry-After: { $ref: "#/components/headers/RetryAfter" }
       content:
@@ -7434,6 +7481,7 @@ components:
         - stats.read.all
         - admin.settings
         - admin.roles
+        - admin.backup
         - notifications.manage.own
         - account.manage.own
         - api_keys.manage.own
