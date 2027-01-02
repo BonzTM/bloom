@@ -1,10 +1,12 @@
 package own
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -17,6 +19,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer/definition"
@@ -42,9 +48,13 @@ func newWorld(t *testing.T, answer http.HandlerFunc) *world {
 	t.Helper()
 	w := &world{}
 	w.server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
 		login := r.Header.Get("Authorization") + r.Header.Get("ApiUser") + " " + r.Header.Get("ApiKey")
 		w.mu.Lock()
-		w.calls = append(w.calls, strings.TrimSpace(r.Method+" "+r.Host+r.URL.RequestURI()+" "+strings.TrimSpace(login)))
+		w.calls = append(w.calls, strings.TrimSpace(r.Method+" "+r.Host+r.URL.RequestURI()+" "+strings.TrimSpace(login)+string(body)))
 		w.mu.Unlock()
 		answer(writer, r)
 	}))
@@ -112,13 +122,10 @@ func kindOf(err error) core.IndexerErrorKind {
 
 // known is what a site of the tests gets and answers. The data is made for Bloom.
 type known struct {
-	// login is what each call carries.
-	login string
-	// searches has the call for each query.
-	searches map[string]struct {
-		query core.IndexerQuery
-		call  string
-	}
+	// login is what each GET carries in its headers, and post is the address of a POST.
+	login, post string
+	// searches has the calls for each query: an address for a GET, and a body for a POST.
+	searches map[string]search
 	// answer has one good result, and bad is the same with one row that has no usable size.
 	answer, empty string
 	result        core.IndexerRelease
@@ -128,24 +135,80 @@ type known struct {
 	unknown []string
 }
 
-type search = struct {
+type search struct {
 	query core.IndexerQuery
-	call  string
+	calls []string
+}
+
+// callsOf writes the calls as world notes them.
+func (k known) callsOf(calls ...string) []string {
+	all := make([]string, 0, len(calls))
+	for _, call := range calls {
+		if strings.HasPrefix(call, "{") {
+			call = "POST site.test" + k.post + " " + call
+		} else {
+			call = "GET site.test" + call + " " + k.login
+		}
+		all = append(all, strings.TrimSpace(call))
+	}
+	return all
 }
 
 var knownSites = map[string]known{
+	"broadcasthenet": {
+		post: "/",
+		searches: map[string]search{
+			"what is new": {core.IndexerQuery{Mode: core.IndexerSearchText}, []string{btnCall(`{}`)}},
+			"a text":      {core.IndexerQuery{Mode: core.IndexerSearchText, Text: "a  show"}, []string{btnCall(`{"search":"a%show"}`)}},
+			"a season": {
+				core.IndexerQuery{Mode: core.IndexerSearchSeries, TVDBID: "81189", Season: new(3)},
+				[]string{btnCall(`{"tvdb":"81189","category":"Season","name":"Season 3%"}`), btnCall(`{"tvdb":"81189","category":"Episode","name":"S03E%"}`)},
+			},
+			"an episode": {
+				core.IndexerQuery{Mode: core.IndexerSearchSeries, IMDbID: "0123456", Season: new(3), Episode: "4"},
+				[]string{btnCall(`{"imdb":"tt0123456","category":"Episode","name":"S03E%04%"}`)},
+			},
+		},
+		answer: `{"id":"1","result":{"results":"1","torrents":{"7":{"TorrentID":"7","GroupID":"3","ReleaseName":"Film.2027.1080p","Size":"1500","Seeders":"5","Leechers":"2","Time":"1798859045","DownloadURL":"http://site.test/torrents.php?action=download&id=7&torrent_pass=x"}}}}`,
+		empty:  `{"id":"1","result":{"results":"0","torrents":[]}}`,
+		result: core.IndexerRelease{
+			Title: "Film.2027.1080p", ID: core.NewSecretText("https://broadcasthe.net/torrents.php?id=3&torrentid=7"), Link: core.NewSecretText("http://site.test/torrents.php?action=download&id=7&torrent_pass=x"),
+			Size: 1500, PublishedAt: time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC), Categories: []int{5000}, Seeders: new(5), Peers: new(7),
+		},
+		file: "/torrents.php?action=download&id=7&torrent_pass=x",
+		unknown: []string{
+			`{"id":"1","error":{"code":-32000,"message":"x"}}`, `{"id":"1","result":{}}`, `{"id":"1","result":null}`, `{"id":"1","result":{"results":"4","torrents":[]}}`, `[]`, `Call Limit Exceeded`,
+		},
+	},
+	"hdbits": {
+		post: "/api/torrents",
+		searches: map[string]search{
+			"what is new": {core.IndexerQuery{Mode: core.IndexerSearchText}, []string{hdbCall(``, ``)}},
+			"a text":      {core.IndexerQuery{Mode: core.IndexerSearchSeries, Text: "It's a show!", Season: new(3)}, []string{hdbCall(``, `"search":"It s a show S03",`)}},
+			"a movie":     {core.IndexerQuery{Mode: core.IndexerSearchMovie, IMDbID: "tt0123456", Categories: []int{2000}}, []string{hdbCall(`"category":[1],"imdb":{"id":123456},`, ``)}},
+			"an episode":  {core.IndexerQuery{Mode: core.IndexerSearchSeries, TVDBID: "81189", Season: new(3), Episode: "4"}, []string{hdbCall(``, `"tvdb":{"episode":"4","id":81189,"season":3},`)}},
+		},
+		answer: `{"status":0,"data":[{"id":"7","name":"A film","filename":"Film.2027.1080p.torrent","size":1500,"seeders":5,"leechers":2,"utadded":1798859045,"type_category":1,"type_medium":3}]}`,
+		empty:  `{"status":0,"data":[]}`,
+		result: core.IndexerRelease{
+			Title: "Film.2027.1080p", ID: core.NewSecretText("http://site.test/details.php?id=7"), Link: core.NewSecretText("http://site.test/download.php?id=7"),
+			Size: 1500, PublishedAt: time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC), Categories: []int{2000}, Seeders: new(5), Peers: new(7),
+		},
+		file:    "/download.php?id=7&passkey=" + siteKey,
+		unknown: []string{`{"status":0}`, `{"status":1,"message":"x"}`, `{"data":[]}`, `{"status":0,"data":{"a":1}}`, `{"status":0,"data":[{"x":1}]}`},
+	},
 	"filelist": {
 		login: "Basic " + base64.StdEncoding.EncodeToString([]byte("somebody:"+siteKey)),
 		searches: map[string]search{
-			"what is new": {core.IndexerQuery{Mode: core.IndexerSearchText}, "/api.php?action=latest-torrents"},
-			"a text":      {core.IndexerQuery{Mode: core.IndexerSearchText, Text: "a film & more"}, "/api.php?action=search-torrents&query=a+film+%26+more&type=name"},
+			"what is new": {core.IndexerQuery{Mode: core.IndexerSearchText}, []string{"/api.php?action=latest-torrents"}},
+			"a text":      {core.IndexerQuery{Mode: core.IndexerSearchText, Text: "a film & more"}, []string{"/api.php?action=search-torrents&query=a+film+%26+more&type=name"}},
 			"a movie": {
 				core.IndexerQuery{Mode: core.IndexerSearchMovie, IMDbID: "tt0123456", Categories: []int{2000}},
-				"/api.php?action=search-torrents&category=1%2C2%2C3%2C4%2C6%2C19%2C20%2C25%2C26%2C28&query=tt0123456&type=imdb",
+				[]string{"/api.php?action=search-torrents&category=1%2C2%2C3%2C4%2C6%2C19%2C20%2C25%2C26%2C28&query=tt0123456&type=imdb"},
 			},
 			"an episode": {
 				core.IndexerQuery{Mode: core.IndexerSearchSeries, IMDbID: "tt0123456", Season: new(3), Episode: "4"},
-				"/api.php?action=search-torrents&episode=4&query=tt0123456&season=3&type=imdb",
+				[]string{"/api.php?action=search-torrents&episode=4&query=tt0123456&season=3&type=imdb"},
 			},
 		},
 		answer: `[{"id":7,"name":"Film.2027.1080p","size":1500,"seeders":5,"leechers":2,"upload_date":"2027-01-02 03:04:05","category":"Movies HD"}]`,
@@ -160,8 +223,8 @@ var knownSites = map[string]known{
 	"passthepopcorn": {
 		login: "somebody " + siteKey,
 		searches: map[string]search{
-			"what is new": {core.IndexerQuery{Mode: core.IndexerSearchText}, "/torrents.php?action=advanced&grouping=0&json=noredirect&order_by=time&order_way=desc&searchstr="},
-			"a movie":     {core.IndexerQuery{Mode: core.IndexerSearchMovie, IMDbID: "0123456"}, "/torrents.php?action=advanced&grouping=0&json=noredirect&order_by=time&order_way=desc&searchstr=tt0123456"},
+			"what is new": {core.IndexerQuery{Mode: core.IndexerSearchText}, []string{"/torrents.php?action=advanced&grouping=0&json=noredirect&order_by=time&order_way=desc&searchstr="}},
+			"a movie":     {core.IndexerQuery{Mode: core.IndexerSearchMovie, IMDbID: "0123456"}, []string{"/torrents.php?action=advanced&grouping=0&json=noredirect&order_by=time&order_way=desc&searchstr=tt0123456"}},
 		},
 		answer: `{"TotalResults":"1","Movies":[{"GroupId":"3","Torrents":[{"Id":7,"ReleaseName":"Film.2027.1080p","Size":"1500","Seeders":"5","Leechers":"2","UploadTime":"2027-01-02 03:04:05"}]}]}`,
 		empty:  `{"TotalResults":"0","Movies":[]}`,
@@ -172,6 +235,16 @@ var knownSites = map[string]known{
 		file:    "/torrents.php?action=download&id=7",
 		unknown: []string{`{"Movies":[]}`, `{"TotalResults":"3","Movies":[]}`, `{"TotalResults":"1","Movies":[{"GroupId":"3","Torrents":[{"Name":"x"}]}]}`, `[]`, `{"status":"error"}`},
 	},
+}
+
+func btnCall(wanted string) string {
+	return `{"id":"1","jsonrpc":"2.0","method":"getTorrents","params":["` + siteKey + `",` + wanted + `,100,0]}`
+}
+
+// hdbCall has the parts in the order of their names.
+func hdbCall(first, last string) string {
+	last, _ = strings.CutSuffix(`"passkey":"`+siteKey+`",`+last+`"username":"somebody"`, ",")
+	return `{` + first + `"limit":100,` + last + `}`
 }
 
 // SD-10: each site is searched in its own way, and its results and its file arrive.
@@ -194,11 +267,11 @@ func TestSD10SearchAndFetch(t *testing.T) {
 			client := newClient(t, w, id)
 			for name, one := range site.searches {
 				results, err := client.Search(t.Context(), one.query)
-				if err != nil || len(results.Releases) != 1 || !reflect.DeepEqual(results.Releases[0], site.result) {
+				if err != nil || len(results.Releases) != len(one.calls) || !reflect.DeepEqual(results.Releases[0], site.result) {
 					t.Errorf("%s: %+v, %v", name, results, err)
 				}
-				if calls := w.took(); !slices.Equal(calls, []string{"GET site.test" + one.call + " " + site.login}) {
-					t.Errorf("%s: calls %q", name, calls)
+				if calls := w.took(); !slices.Equal(calls, site.callsOf(one.calls...)) {
+					t.Errorf("%s: calls %q, want %q", name, calls, site.callsOf(one.calls...))
 				}
 			}
 			if strings.Contains(site.result.Link.Reveal()+site.result.ID.Reveal(), siteKey) {
@@ -208,7 +281,7 @@ func TestSD10SearchAndFetch(t *testing.T) {
 			if err != nil || string(file.Data) != torrent {
 				t.Errorf("the file is %q, %v", file.Data, err)
 			}
-			if calls := w.took(); !slices.Equal(calls, []string{"GET site.test" + site.file + " " + site.login}) {
+			if calls := w.took(); !slices.Equal(calls, site.callsOf(site.file)) {
 				t.Errorf("the file: calls %q", calls)
 			}
 			answer = site.empty
@@ -237,6 +310,8 @@ func TestUnknownAnswersAreNoEmptyList(t *testing.T) {
 
 func TestStatusOfAFailure(t *testing.T) {
 	for id, kinds := range map[string]map[int]core.IndexerErrorKind{
+		"broadcasthenet": {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerLimited},
+		"hdbits":         {401: core.IndexerUnauthorized, 403: core.IndexerLimitOrKey, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 		"filelist":       {401: core.IndexerUnauthorized, 403: core.IndexerUnauthorized, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 		"passthepopcorn": {401: core.IndexerUnauthorized, 403: core.IndexerLimitOrKey, 429: core.IndexerLimited, 503: core.IndexerUnavailable},
 	} {
@@ -259,6 +334,57 @@ func TestStatusOfAFailure(t *testing.T) {
 	}
 }
 
+// Two sites say with a good status that they refuse the key, or that there were too many calls.
+func TestRefusalInTheAnswer(t *testing.T) {
+	for answer, want := range map[string]struct {
+		id   string
+		kind core.IndexerErrorKind
+	}{
+		`{"id":"1","result":null,"error":{"code":-32001,"message":"Invalid API Key"}}`:     {"broadcasthenet", core.IndexerUnauthorized},
+		`{"id":"1","result":null,"error":{"code":-32002,"message":"Call Limit Exceeded"}}`: {"broadcasthenet", core.IndexerLimited},
+		`{"status":5,"message":"` + siteKey + ` is wrong"}`:                                {"hdbits", core.IndexerUnauthorized},
+		`{"status":4,"message":"Login missing"}`:                                           {"hdbits", core.IndexerUnauthorized},
+	} {
+		_, err := newClient(t, newWorld(t, says(http.StatusOK, answer)), want.id).Search(t.Context(), core.IndexerQuery{})
+		if kindOf(err) != want.kind || strings.Contains(err.Error(), siteKey) {
+			t.Errorf("%s: %v, want %s", answer, err, want.kind)
+		}
+	}
+}
+
+// The API of BroadcastheNet names the links of its web site, which is another host, and an
+// object has no order.
+func TestLinksOfBroadcastheNet(t *testing.T) {
+	a := account{address: "https://api.site.test/"}
+	for link, want := range map[string]string{"http://files.test/f": "https://files.test/f", "https://files.test/f": "https://files.test/f", "": ""} {
+		if got := overHTTPS(a, link); got != want {
+			t.Errorf("%q is %q, want %q", link, got, want)
+		}
+	}
+	const one = `{"ReleaseName":"%s","DownloadURL":"http://site.test/%s"}`
+	answer := `{"result":{"results":3,"torrents":{"9":` + fmt.Sprintf(one, "9", "9") + `,"100":` + fmt.Sprintf(one, `1\\00`, "100") + `,"10":` + fmt.Sprintf(one, "10", "10") + `}}}`
+	results, err := newClient(t, newWorld(t, says(http.StatusOK, answer)), "broadcasthenet").Search(t.Context(), core.IndexerQuery{})
+	if err != nil || len(results.Releases) != 3 || results.Releases[0].Title != "100" || results.Releases[1].Title != "10" || results.Releases[2].Title != "9" {
+		t.Errorf("%+v, %v", results, err)
+	}
+}
+
+// A whole disc has the better title in its name.
+func TestTitlesOfHDBits(t *testing.T) {
+	for _, test := range []struct {
+		row  hdBitsRow
+		want string
+	}{
+		{hdBitsRow{Name: "A film", File: "A.Film.torrent", Medium: "3"}, "A.Film"},
+		{hdBitsRow{Name: "A film on a disc", File: "x.torrent", Medium: "1"}, "A film on a disc"},
+		{hdBitsRow{Name: "A film"}, "A film"},
+	} {
+		if got := titleOfHDBits(test.row); got != test.want {
+			t.Errorf("%+v is %q", test.row, got)
+		}
+	}
+}
+
 // A file can come as a page that says no.
 func TestFetchOfSomethingElse(t *testing.T) {
 	for id, site := range knownSites {
@@ -269,6 +395,65 @@ func TestFetchOfSomethingElse(t *testing.T) {
 		client = newClient(t, newWorld(t, says(http.StatusNotFound, "")), id)
 		if _, err := client.Fetch(t.Context(), site.result.Link); kindOf(err) != core.IndexerGone {
 			t.Errorf("%s, a file that is gone: %v", id, err)
+		}
+	}
+}
+
+// BroadcastheNet names the links itself, with a key of the person that Bloom does not know. It
+// is in no error, log, or span, whether the file comes or not.
+func TestAKeyInALinkOfTheSiteStaysSecret(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)))
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+
+	const personal = "key-of-a-person"
+	to := func(target string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", target)
+			w.WriteHeader(http.StatusFound)
+		}
+	}
+	for name, test := range map[string]struct {
+		host   string
+		file   http.HandlerFunc
+		calls  int
+		failed core.IndexerErrorKind
+	}{
+		"it comes":               {"files.test", says(http.StatusOK, torrent), 1, ""},
+		"a host that is refused": {"other.test", says(http.StatusOK, torrent), 0, core.IndexerBlocked},
+		"it is gone":             {"files.test", says(http.StatusNotFound, personal), 1, core.IndexerGone},
+		"the site is down":       {"files.test", says(http.StatusBadGateway, personal), 1, core.IndexerUnavailable},
+		"a page comes":           {"files.test", says(http.StatusOK, "<html>"+personal), 1, core.IndexerMalformed},
+		"a redirect":             {"files.test", to("http://other.test/?p=" + personal), 1, core.IndexerBlocked},
+		"a redirect to nowhere":  {"files.test", to("http://%5B" + personal), 1, core.IndexerBlocked},
+	} {
+		answer := `{"result":{"results":"1","torrents":{"7":{"ReleaseName":"One","DownloadURL":"http://` + test.host + `/f?torrent_pass=` + personal + `"}}}}`
+		w := newWorld(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				write(w, answer)
+				return
+			}
+			test.file(w, r)
+		})
+		client := newClient(t, w, "broadcasthenet", "files.test")
+		results, err := client.Search(t.Context(), core.IndexerQuery{})
+		if err != nil || len(results.Releases) != 1 {
+			t.Fatalf("%s: %+v, %v", name, results, err)
+		}
+		w.took()
+		_, err = client.Fetch(t.Context(), results.Releases[0].Link)
+		if calls := w.took(); kindOf(err) != test.failed || (test.failed == "") != (err == nil) || len(calls) != test.calls || test.calls > 0 && !strings.Contains(calls[0], personal) {
+			t.Errorf("%s: %v, want %q, calls %q", name, err, test.failed, calls)
+		}
+		var seen bytes.Buffer
+		slog.New(slog.NewJSONHandler(&seen, nil)).Info("fetch", "error", err, "results", results)
+		fmt.Fprintf(&seen, "%v %+v %#v %+v %#v %+v", err, err, err, results, results, exporter.GetSpans())
+		for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+			fmt.Fprintf(&seen, "%+v", cause)
+		}
+		if text := seen.String(); strings.Contains(text, personal) || !strings.Contains(text, "site.test") || !strings.Contains(text, "One") {
+			t.Errorf("%s: this has the key, or not the site: %s", name, text)
 		}
 	}
 }
@@ -351,6 +536,9 @@ func TestAnswersWithoutAUsefulResult(t *testing.T) {
 		`{"TotalResults":"","Movies":[{"GroupId":"3"}]}`:                             {"passthepopcorn", core.IndexerUnknownAnswer},
 		`{"TotalResults":null,"Movies":[]}`:                                          {"passthepopcorn", core.IndexerUnknownAnswer},
 		`{"TotalResults":"","Movies":[]}`:                                            {"passthepopcorn", ""},
+		`{"status":0,"data":[{"name":"No number"}]}`:                                 {"hdbits", core.IndexerUnknownAnswer},
+		`{"status":0,"data":[{"id":7,"name":"Large","size":"a lot of"},{"id":8}]}`:   {"hdbits", core.IndexerUnknownAnswer},
+		`{"result":{"results":"1","torrents":{"7":{"ReleaseName":"No link"}}}}`:      {"broadcasthenet", core.IndexerUnknownAnswer},
 		`{"TotalResults":0}`:                                                         {"passthepopcorn", ""},
 	} {
 		results, err := newClient(t, newWorld(t, says(http.StatusOK, answer)), want.id).Search(t.Context(), core.IndexerQuery{})

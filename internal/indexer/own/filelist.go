@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -58,7 +59,7 @@ var fileList = site{
 			},
 		},
 	},
-	speaks: speaker{search: searchFileList, read: readFileList, file: fileOfFileList, header: headerOfFileList, secrets: secretsOfFileList},
+	speaks: speaker{search: searchFileList, read: readFileList, file: addPasskey, header: headerOfFileList, secrets: secretsOfFileList},
 }
 
 // fileListZone is the one of its dates. Two public programs read them with this offset all
@@ -79,12 +80,12 @@ func searchFileList(a account, query core.IndexerQuery) []request {
 	values := url.Values{"action": {"latest-torrents"}}
 	switch {
 	case query.IMDbID != "":
-		values = url.Values{"action": {"search-torrents"}, "type": {"imdb"}, "query": {"tt" + strings.TrimPrefix(query.IMDbID, "tt")}}
+		values = url.Values{"action": {"search-torrents"}, "type": {"imdb"}, "query": {fullIMDb(query.IMDbID)}}
 	case query.Text != "":
 		values = url.Values{"action": {"search-torrents"}, "type": {"name"}, "query": {query.Text}}
 	}
 	if query.Season != nil {
-		values.Set("season", number(*query.Season))
+		values.Set("season", strconv.Itoa(*query.Season))
 	}
 	if query.Episode != "" {
 		values.Set("episode", query.Episode)
@@ -124,7 +125,8 @@ func readFileList(a account, data []byte) (listing, error) {
 	}).known()
 }
 
-// fileOfFileList adds the passkey, which the link of a result does not have.
-func fileOfFileList(a account, link string) request {
+// addPasskey is for a site that wants it in the address of a file. The link of a result does
+// not have it.
+func addPasskey(a account, link string) request {
 	return request{url: link + "&" + url.Values{"passkey": {a.values["passkey"]}}.Encode()}
 }

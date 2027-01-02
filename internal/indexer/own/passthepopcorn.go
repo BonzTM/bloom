@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
@@ -39,7 +37,7 @@ func headerOfPassThePopcorn(a account) http.Header {
 func searchPassThePopcorn(a account, query core.IndexerQuery) []request {
 	words := query.Text
 	if query.IMDbID != "" {
-		words = "tt" + strings.TrimPrefix(query.IMDbID, "tt")
+		words = fullIMDb(query.IMDbID)
 	}
 	return []request{{url: a.at("torrents.php", url.Values{
 		"action": {"advanced"}, "json": {"noredirect"}, "grouping": {"0"}, "order_by": {"time"}, "order_way": {"desc"}, "searchstr": {words},
@@ -100,5 +98,3 @@ func rowOfPopcorn(a account, group string, one popcornRow) row {
 	}
 	return found
 }
-
-func number(value int) string { return strconv.Itoa(value) }

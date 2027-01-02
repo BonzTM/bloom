@@ -2,6 +2,7 @@ package own
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,7 +30,9 @@ type speaker struct {
 	search func(a account, query core.IndexerQuery) []request
 	// read finds the results in a good answer. It runs within the limits for an answer.
 	read func(a account, data []byte) (listing, error)
-	// file builds the request for the link of a result. No such link has a secret in it.
+	// file builds the request for the link of a result, and adds the login where the site wants
+	// it there. A link that Bloom builds has no secret in it. One that the site names, as
+	// BroadcastheNet does, can have one that Bloom does not know, so each link is a SecretText.
 	file func(a account, link string) request
 	// header goes along with each request.
 	header func(a account) http.Header
@@ -60,6 +63,17 @@ type request struct {
 	url  string
 	body []byte
 }
+
+func postJSON(address string, body any) request {
+	data, err := json.Marshal(body)
+	if err != nil {
+		panic(err) // The sites build it from texts and numbers only.
+	}
+	return request{url: address, body: data}
+}
+
+// fullIMDb returns an ID of IMDb as most sites want it.
+func fullIMDb(id string) string { return "tt" + strings.TrimPrefix(id, "tt") }
 
 // Config is one site.
 type Config struct {

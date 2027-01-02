@@ -16,16 +16,28 @@ import (
 	"github.com/BonzTM/bloom/test/runtime/standin"
 )
 
-// ownSites are the sites that Bloom knows without a definition, as an operator enters them.
-// TestSD10OwnSites is the proof of SD-10 for each of them.
-var ownSites = map[string]struct {
-	// user and key are the names of the two settings.
+type ownSite struct {
+	// user and key are the names of the settings. One site has no user.
 	user, key string
 	// wrongKey is what the page says about a wrong key.
 	wrongKey string
 	// file is the number of the one release.
 	file string
-}{
+}
+
+func (o ownSite) settings(key string) object {
+	entered := object{o.key: key}
+	if o.user != "" {
+		entered[o.user] = standin.OwnSiteUser
+	}
+	return entered
+}
+
+// ownSites are the sites that Bloom knows without a definition, as an operator enters them.
+// TestSD10OwnSites is the proof of SD-10 for each of them.
+var ownSites = map[string]ownSite{
+	"broadcasthenet": {"", "key", "unauthorized", "73"},
+	"hdbits":         {"username", "passkey", "unauthorized", "74"},
 	"filelist":       {"username", "passkey", "unknown_answer", "71"},
 	"passthepopcorn": {"user", "key", "limit_or_key", "72"},
 }
@@ -89,18 +101,18 @@ func (s *site) addOwnSite(ctx context.Context, t *testing.T, id string) {
 	}
 	body := object{
 		"name": ownSiteName(id), "definition_id": id, "definition_checksum": form.DefinitionChecksum, "address": s.indexer.URL + "/own/" + id,
-		"settings": object{one.user: standin.OwnSiteUser, one.key: "a-key-of-somebody-else"},
+		"settings": one.settings("a-key-of-somebody-else"),
 	}
 	if status, refused := s.answer(ctx, t, s.api, http.MethodPost, "/indexers/sites", body); status != http.StatusUnprocessableEntity || refused.Reason != one.wrongKey {
 		t.Errorf("%s with a wrong key gets %d %+v, want %s", id, status, refused, one.wrongKey)
 	}
-	body["settings"] = object{one.user: standin.OwnSiteUser, one.key: standin.IndexerKey}
+	body["settings"] = one.settings(standin.IndexerKey)
 	var saved definedSite
 	if err := s.api.Expect(ctx, http.StatusCreated, "own-site-"+id, http.MethodPost, "/indexers/sites", body, &saved); err != nil {
 		t.Error(err)
 		return
 	}
-	if saved.Definition.ID != id || saved.Definition.Settings[one.user] != standin.OwnSiteUser || fmt.Sprint(saved.Definition.StoredSettings) != "["+one.key+"]" {
+	if saved.Definition.ID != id || one.user != "" && saved.Definition.Settings[one.user] != standin.OwnSiteUser || fmt.Sprint(saved.Definition.StoredSettings) != "["+one.key+"]" {
 		t.Errorf("%s is %+v", id, saved)
 	}
 }

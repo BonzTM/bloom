@@ -160,15 +160,21 @@ also before the first download, and work in the same way as the others:
 
 | Site | It asks for | Searches by |
 |---|---|---|
+| BroadcastheNet | API key | name, TVDB and IMDb ID, season and episode. It has series only |
+| HDBits | user name and passkey | name, IMDb ID for movies, TVDB ID for series, season and episode |
 | FileList | user name and passkey | name, IMDb ID, season and episode |
 | PassThePopcorn | API user and API key | name, IMDb ID. It has movies only |
 
 These sites do not publish how their interface works. Bloom follows what other public programs do, and was not
-tried at the sites themselves. So look at the first results. In summer, the
-dates of FileList can be an hour off. Nothing public says what these two answer to a wrong
+tried at the sites themselves. So look at the first results. In summer, the dates of FileList can be an hour
+off. Nothing public says what FileList and PassThePopcorn answer to a wrong key. HDBits and PassThePopcorn
+can say the same after too many calls and for a wrong
 key. When an answer is not what Bloom expects, it says so, and never shows an empty list instead.
 
-FileList and PassThePopcorn allow about 150 calls in an hour. Bloom has no limit for an hour. It makes a call only
+The files of BroadcastheNet can be at another host than its API. The first file then says which host, and you
+choose whether to allow it.
+
+BroadcastheNet, FileList, and PassThePopcorn allow about 150 calls in an hour. Bloom has no limit for an hour. It makes a call only
 for a search, a file, a test, and its check after 15 quiet minutes.
 
 A site that you added from a definition goes on with definitions, also when a later version of Bloom knows

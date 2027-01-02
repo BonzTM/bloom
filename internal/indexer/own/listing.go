@@ -145,3 +145,15 @@ func when(text string, zone *time.Location) time.Time {
 	}
 	return at.UTC()
 }
+
+// unix reads seconds since 1970. One that is not readable is left out, as in when.
+func unix(text string) time.Time {
+	seconds, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || seconds <= 0 || seconds > maxUnix {
+		return time.Time{}
+	}
+	return time.Unix(seconds, 0).UTC()
+}
+
+// maxUnix is in the year 9999, the last one that a record can have.
+const maxUnix = 253402300799
