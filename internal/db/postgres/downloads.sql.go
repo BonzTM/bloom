@@ -246,9 +246,12 @@ func (q *Queries) CreateDownload(ctx context.Context, arg CreateDownloadParams) 
 }
 
 const downloadsNotTaken = `-- name: DownloadsNotTaken :many
-SELECT client_id, created_at FROM downloads
-WHERE phase = 'waiting' AND reason IN (CAST($1 AS TEXT), CAST($2 AS TEXT))
-ORDER BY created_at
+SELECT d.client_id, d.created_at, taken.updated_at AS taken_at
+FROM downloads AS d LEFT JOIN downloads AS taken ON taken.id = (
+    SELECT f.id FROM downloads AS f WHERE f.client_id = d.client_id AND f.phase = 'following'
+    ORDER BY f.updated_at DESC, f.id DESC LIMIT 1)
+WHERE d.phase = 'waiting' AND d.reason IN (CAST($1 AS TEXT), CAST($2 AS TEXT))
+ORDER BY d.created_at
 `
 
 type DownloadsNotTakenParams struct {
@@ -259,9 +262,11 @@ type DownloadsNotTakenParams struct {
 type DownloadsNotTakenRow struct {
 	ClientID  string
 	CreatedAt time.Time
+	TakenAt   sql.NullTime
 }
 
-// The reasons are settings of a client that works, so its connection is good.
+// The reasons are settings of a client that works, so its connection is good. taken_at is when the
+// client last took a release.
 func (q *Queries) DownloadsNotTaken(ctx context.Context, arg DownloadsNotTakenParams) ([]DownloadsNotTakenRow, error) {
 	rows, err := q.db.QueryContext(ctx, downloadsNotTaken, arg.Merges, arg.Category)
 	if err != nil {
@@ -271,7 +276,7 @@ func (q *Queries) DownloadsNotTaken(ctx context.Context, arg DownloadsNotTakenPa
 	items := []DownloadsNotTakenRow{}
 	for rows.Next() {
 		var i DownloadsNotTakenRow
-		if err := rows.Scan(&i.ClientID, &i.CreatedAt); err != nil {
+		if err := rows.Scan(&i.ClientID, &i.CreatedAt, &i.TakenAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

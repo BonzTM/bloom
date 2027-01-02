@@ -553,7 +553,7 @@ contracts) gets an entry here.
   alert is `backup_fails`.
 - A notification channel with **Alerts** turned on gets a message when downloads are stuck at a client
   that works: it refused the last 3 releases, or for 10 minutes Bloom has not known whether it took
-  one, or a setting there has stopped every release, such as the merging of trackers in qBittorrent.
+  one, or it has taken nothing because of a setting there, such as the merging of trackers in qBittorrent.
   There is one alert for each client. Its kind is `sends_stuck`.
 - A library page shows how many movies and series the library had at the end of each day, and
   how many came and left.

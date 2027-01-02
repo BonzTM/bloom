@@ -1366,6 +1366,54 @@ func testClientSends(t *testing.T, s *downloadSuite) {
 	after = back
 	end(core.DownloadNotAccepted, core.DownloadClientRejected)
 	want("the clock is right again", 2, first)
+
+	// A release waits for a setting of the other client, which has taken one before that.
+	waits := func(when string, want time.Time) {
+		t.Helper()
+		got, err := s.store.ClientSends(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, client := range got {
+			if client.ClientID == other.ID && !client.WaitsSince.Equal(want) || client.ClientID != other.ID && !client.WaitsSince.IsZero() {
+				t.Errorf("%s: %s waits since %s, want %s for the other client alone", when, client.ClientName, client.WaitsSince, want)
+			}
+		}
+	}
+	add := func(print string, at time.Time, phase core.DownloadPhase, reason core.DownloadClientReason) core.Download {
+		t.Helper()
+		download := s.newDownload(t, print, at)
+		download.ClientID = other.ID
+		if _, _, err := s.store.CreateDownload(t.Context(), download); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.pool.ExecContext(t.Context(), "UPDATE downloads SET phase = '"+string(phase)+"', reason = '"+string(reason)+"' WHERE id = '"+download.ID+"'"); err != nil {
+			t.Fatal(err)
+		}
+		return download
+	}
+	at := siteStart.Add(100 * time.Hour)
+	add("taken before", at, core.DownloadFollowing, "")
+	add("waits for a site", at.Add(time.Hour), core.DownloadWaiting, "site_daily_limit")
+	add("waits for a client that was away", at.Add(time.Hour), core.DownloadWaiting, core.DownloadClientUnreachable)
+	waits("no setting stops anything", time.Time{})
+	first = at.Add(2 * time.Hour)
+	blocked := add("waits for a setting", first, core.DownloadWaiting, core.DownloadClientMergesTrackers)
+	add("waits for a category", first.Add(time.Hour), core.DownloadWaiting, core.DownloadClientUnknownCategory)
+	waits("the oldest one counts", first)
+	if _, _, err := s.store.BlockDownload(t.Context(), blocked.ID, core.BlockedRelease{ID: mustID(t), BlockedAt: first}); err != nil {
+		t.Fatal(err)
+	}
+	waits("somebody blocked the oldest one", first.Add(time.Hour))
+	taken := add("taken later", first.Add(3*time.Hour), core.DownloadFollowing, "")
+	waits("the client took another one", first.Add(3*time.Hour))
+	if _, err := s.pool.ExecContext(t.Context(), "UPDATE downloads SET job_state = 'finished', sealed_ref = NULL WHERE id = '"+taken.ID+"'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.HandleDownload(t.Context(), taken.ID, core.DownloadHandledByPerson, at.Add(200*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	waits("and somebody handled that one", first.Add(3*time.Hour))
 }
 
 // testRetryDownload ends each kind of failed download in the step that stores its successor.

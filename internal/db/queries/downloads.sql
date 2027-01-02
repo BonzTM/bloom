@@ -316,8 +316,12 @@ ORDER BY c.id;
 -- name: UncertainDownloads :many
 SELECT client_id, updated_at FROM downloads WHERE phase = 'uncertain' ORDER BY updated_at;
 
--- The reasons are settings of a client that works, so its connection is good.
+-- The reasons are settings of a client that works, so its connection is good. taken_at is when the
+-- client last took a release.
 -- name: DownloadsNotTaken :many
-SELECT client_id, created_at FROM downloads
-WHERE phase = 'waiting' AND reason IN (CAST(sqlc.arg(merges) AS TEXT), CAST(sqlc.arg(category) AS TEXT))
-ORDER BY created_at;
+SELECT d.client_id, d.created_at, taken.updated_at AS taken_at
+FROM downloads AS d LEFT JOIN downloads AS taken ON taken.id = (
+    SELECT f.id FROM downloads AS f WHERE f.client_id = d.client_id AND f.phase = 'following'
+    ORDER BY f.updated_at DESC, f.id DESC LIMIT 1)
+WHERE d.phase = 'waiting' AND d.reason IN (CAST(sqlc.arg(merges) AS TEXT), CAST(sqlc.arg(category) AS TEXT))
+ORDER BY d.created_at;

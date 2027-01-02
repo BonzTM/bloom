@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -63,20 +64,32 @@ func (s *downloads) uncertainSince(ctx context.Context) (map[string]time.Time, e
 	})
 }
 
-// waitsSince has the time of the oldest send that a client does not take for a setting.
+// waitsSince has since when each client takes nothing: a release waits for a setting there, and no
+// other one got in.
 func (s *downloads) waitsSince(ctx context.Context) (map[string]time.Time, error) {
 	const merges, category = string(core.DownloadClientMergesTrackers), string(core.DownloadClientUnknownCategory)
 	if s.postgres != nil {
 		rows, err := s.postgres.DownloadsNotTaken(ctx, postgres.DownloadsNotTakenParams{Merges: merges, Category: category})
 		return oldestOfEach(rows, err, func(row postgres.DownloadsNotTakenRow) (string, time.Time, error) {
-			return row.ClientID, row.CreatedAt.UTC(), nil
+			return row.ClientID, later(row.CreatedAt.UTC(), row.TakenAt.Time.UTC()), nil
 		})
 	}
 	rows, err := s.sqlite.DownloadsNotTaken(ctx, sqlite.DownloadsNotTakenParams{Merges: merges, Category: category})
 	return oldestOfEach(rows, err, func(row sqlite.DownloadsNotTakenRow) (string, time.Time, error) {
-		at, err := parseSQLiteTime(row.CreatedAt)
-		return row.ClientID, at, err
+		sent, sentErr := parseSQLiteTime(row.CreatedAt)
+		taken, takenErr := parseNullableSQLiteTime(row.TakenAt)
+		if taken != nil {
+			sent = later(sent, *taken)
+		}
+		return row.ClientID, sent, errors.Join(sentErr, takenErr)
 	})
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // oldestOfEach keeps the first time of each client. The rows come in the order of their times.

@@ -48,7 +48,7 @@ const stuckSends: ReadonlyMap<string, string> = new Map([
   ["refused", "The client refused the last 3 releases."],
   [
     "takes_nothing",
-    "The client works, but a setting there stops every release. The download names it.",
+    "The client works and takes nothing, because of a setting there. The download names it.",
   ],
   [
     "uncertain",

@@ -4,6 +4,7 @@ package runtime_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,8 +14,9 @@ import (
 	"github.com/BonzTM/bloom/test/runtime/standin"
 )
 
-// TestStuckSends is OP-6 for two download clients, on an installation where no other check
-// leaves a send behind. One client refuses each release, and the answer of the other one is lost.
+// TestStuckSends is OP-6 for three download clients, on an installation where no other check
+// leaves a send behind. One refuses each release, the answer of the second one is lost, and a
+// setting of the third one stops each release.
 func TestStuckSends(t *testing.T) {
 	if *older != "" {
 		return // TestUpgrade is the one that runs.
@@ -62,7 +64,33 @@ func checkStuckSends(ctx context.Context, t *testing.T, s *downloadSite) {
 	}
 	s.wait(ctx, t, minutePass, "both end", s.gotAlerts("alert.opened", "alert.opened", "alert.ended", "alert.ended"))
 	s.openAlertOf(ctx, t, refuses, "refused", false)
-	s.assertSendMessages(t, refuses, loses)
+	s.checkTakesNothing(ctx, t)
+	s.assertSendMessages(t, refuses, loses, "qbittorrent")
+}
+
+// checkTakesNothing: qBittorrent can be reached, and a setting there stops every torrent.
+func (s *downloadSite) checkTakesNothing(ctx context.Context, t *testing.T) {
+	t.Helper()
+	const stops = "qbittorrent"
+	before := []string{"alert.opened", "alert.opened", "alert.ended", "alert.ended"}
+	s.downloadClients.Merges(true)
+	waits := s.send(ctx, t, stops, 1)
+	s.wait(ctx, t, shortPass, "the setting stops it", func(ctx context.Context) error {
+		now, err := s.inPhase(ctx, waits.ID, "waiting")
+		if err == nil && now.Reason != "merges_trackers" {
+			err = fmt.Errorf("the reason is %q", now.Reason)
+		}
+		return err
+	})
+	s.count(ctx, t, stops, "opened_at IS NULL", 10*time.Minute-time.Second)
+	s.wait(ctx, t, minutePass, "it took nothing for 10 minutes", s.gotAlerts(append(before, "alert.opened")...))
+	s.openAlertOf(ctx, t, stops, "takes_nothing", true)
+	s.downloadClients.Merges(false)
+	s.later(ctx, t)
+	s.until(ctx, t, "somebody changed the setting", waits.ID, "following")
+	s.count(ctx, t, stops, "quiet = TRUE", 15*time.Minute-time.Second)
+	s.wait(ctx, t, minutePass, "it takes releases again", s.gotAlerts(append(before, "alert.opened", "alert.ended")...))
+	s.openAlertOf(ctx, t, stops, "takes_nothing", false)
 }
 
 // refusedSend waits for the third refusal of one release. The clock moves between the tries.

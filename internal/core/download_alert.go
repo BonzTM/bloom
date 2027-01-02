@@ -25,8 +25,8 @@ type ClientSends struct {
 	Refused int
 	// UncertainSince is when the oldest send that is uncertain now became so, or zero.
 	UncertainSince time.Time
-	// WaitsSince is when somebody sent the oldest release that waits because the client works
-	// and takes nothing, or zero.
+	// WaitsSince is since when a release waits because of a setting of the client, and the
+	// client has taken no other one. It is zero when none waits for that.
 	WaitsSince time.Time
 }
 

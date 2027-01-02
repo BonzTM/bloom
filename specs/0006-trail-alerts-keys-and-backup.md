@@ -35,7 +35,7 @@ day to a place that the operator chose, and a tested command brings back exactly
 | No indexer answers | for 30 minutes no site that is on gave a good answer, and the newest call to each failed. It must have failed twice, unless a wait forbids the second call. Limits of the operator and time in which Bloom was stopped do not count |
 | One indexer fails | that lasts 24 hours for one site |
 | A service fails | a media server, download manager, or download client has failed for 10 minutes |
-| Sends are stuck | a client that answers refused 3 in a row, or one is uncertain for 10 minutes |
+| Sends are stuck | a client that answers refused 3 in a row, or one is uncertain for 10 minutes. Also, when a client that can be reached has taken nothing for 10 minutes while a release waits for it (approved by BonzTM, 2027-01-02) |
 | Backup fails | a scheduled one failed, or the newest good one is older than 2 intervals |
 
 The wider cause hides the narrower one. Turning a module off ends its alerts without a message.
