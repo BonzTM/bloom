@@ -9,10 +9,11 @@
 # Another installation shows who can do what: every person calls every route. The calendar of
 # spec 0006 and the definitions of spec 0007 have their own installations too.
 #
-# Usage: scripts/verify-workers.sh [--outage | --access | --calendar | --indexers | --alerts | --upgrade [--real-lease] | --backup [--large] | --restore]
+# Usage: scripts/verify-workers.sh [--outage | --access | --without-access | --calendar | --indexers | --alerts | --upgrade [--real-lease] | --backup [--large] | --restore]
 #                                  [--sqlite | --postgres]
 #   --outage                  check only the outage, for the 2 minutes of AC-3 in spec 0002
 #   --access                  check only who can do what (OP-7 in spec 0006)
+#   --without-access          check everything else. CI runs the two on machines of their own
 #   --calendar                check only the calendar with 1,001 titles, for OP-3 in spec 0006
 #                             (about 6 minutes: Bloom makes at most 4 calls a second)
 #   --indexers                check only the sites and the download clients, with the 10 minutes of IX-1 in spec 0004
@@ -52,6 +53,8 @@ base_commit="${BASE_COMMIT:-b0d19a3b90bd842a11369248fe9d1caebf40e85c}"
 driver=""
 only=""
 backup_size=100
+# --access runs exactly these checks, and --without-access all others. So no check is in neither.
+access_checks='^TestAccess$'
 
 die() { echo "verify-workers: $*" >&2; exit 2; }
 
@@ -66,6 +69,7 @@ for argument in "$@"; do
     --postgres) engines=postgres ;;
     --outage) mode=outage ;;
     --access) mode=access ;;
+    --without-access) options+=(-test.skip="$access_checks") ;;
     --calendar) mode=calendar ;;
     --indexers) mode=indexers ;;
     --alerts) mode=alerts ;;
@@ -184,7 +188,7 @@ case "$mode" in
   outage) options+=(-outage=2m -test.run=TestOutage) ;;
   indexers) options+=(-module-off=10m '-test.run=TestIndexers|TestDownloadClients|TestBotChecks') ;;
   alerts) options+=(-search-alerts -test.run=TestSearchAlerts) ;;
-  access) options+=(-test.run=TestAccess) ;;
+  access) options+=(-test.run="$access_checks") ;;
   calendar) options+=(-many-titles -test.run=TestCalendar) ;;
 esac
 if [ "$mode" = backup ]; then options+=("-backup-size=$backup_size" "-test.run=${only:-TestBackup|TestRestore}"); fi
