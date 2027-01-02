@@ -111,7 +111,7 @@ download stays what it is, and says **Not at** the client **any more**.
 
 **Handled** says that you dealt with what a job left: you moved its files, or you do not want them. It is there for a
 job that finished, failed, is missing, or needs attention, and for one whose client you removed. It changes nothing at the
-client, and the download stays under **Ended** with its folder. When somebody starts the job again at the client within a
+client, and the download stays under **Ended** with its folder. You can then send the same release again. When somebody starts the job again at the client within a
 day, Bloom follows it again. Moving its files in qBittorrent does not count as that. Without **Handled**, a finished download comes back to **Needs you** after 14 days.
 
 **Remove…** takes a job out of SABnzbd or NZBGet, and keeps its files. Bloom first asks the client, and then says

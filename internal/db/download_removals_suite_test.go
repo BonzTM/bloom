@@ -2,6 +2,7 @@ package db_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -191,5 +192,50 @@ func testLookFromBeforeThePause(t *testing.T, s *downloadSuite) {
 		if got := s.get(t, download.ID); !got.HandledAt.IsZero() {
 			t.Errorf("%s: somebody resumed it: %+v", name, got)
 		}
+	}
+}
+
+// A job that its client holds for somebody, or that Bloom paused, never ends by itself. Once a
+// person dealt with it, it stands in the way of nothing.
+func testHandledIsNotOpen(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	held, paused := s.create(t, "held"), s.create(t, "paused")
+	s.saw(t, held, 0, core.DownloadNeedsAttention)
+	s.saw(t, paused, 0, core.DownloadDownloading)
+	again := func(fingerprint string) bool {
+		t.Helper()
+		_, created, err := s.store.CreateDownload(t.Context(), s.newDownload(t, fingerprint, siteStart.Add(time.Hour)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created
+	}
+	if again("held") || again("paused") || !s.get(t, held.ID).Open() {
+		t.Error("a second job beside one that nobody dealt with")
+	}
+	if err := s.store.HandleDownload(t.Context(), held.ID, core.DownloadHandledByPerson, siteStart.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	removal := s.begin(t, paused.ID, core.DownloadRemovalPauses, time.Minute)
+	if err := s.store.EndDownloadRemoval(t.Context(), removal, true, removal.At.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range []core.Download{held, paused} {
+		if s.get(t, one.ID).Open() {
+			t.Errorf("%s is open", one.Release.Fingerprint)
+		}
+	}
+	want := []core.FollowedClient{{ID: s.client.ID}} // Somebody can still resume one of them.
+	if got, err := s.store.FollowedClients(t.Context(), siteStart); err != nil || !slices.Equal(got, want) {
+		t.Errorf("the clients to look at: %+v, %v, want %+v", got, err, want)
+	}
+	otherKind := s.client
+	otherKind.Kind, otherKind.Revision = core.DownloadClientNZBGet, 2
+	if err := s.clients.UpdateDownloadClient(t.Context(), otherKind); err != nil {
+		t.Errorf("another kind of client: %v", err)
+	}
+	s.client = otherKind
+	if !again("held") || !again("paused") {
+		t.Error("the release of a handled download cannot be sent again")
 	}
 }

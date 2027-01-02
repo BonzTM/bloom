@@ -166,7 +166,7 @@ SELECT CAST(COALESCE(SUM(CASE WHEN phase IN ('waiting', 'sending', 'uncertain') 
        CAST(COUNT(*) AS INTEGER) AS all_open
 FROM downloads
 WHERE client_id = ?1
-  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing AND removed_at IS NULL))
+  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing AND removed_at IS NULL AND handled_at IS NULL))
 `
 
 type CountOpenDownloadsRow struct {
@@ -394,7 +394,7 @@ func (q *Queries) EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams
 }
 
 const followedDownloadClients = `-- name: FollowedDownloadClients :many
-SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed') AND NOT d.is_missing AND d.removed_at IS NULL)) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
+SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed') AND NOT d.is_missing AND d.removed_at IS NULL AND d.handled_at IS NULL)) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
 FROM downloads AS d JOIN download_clients AS c ON c.id = d.client_id
 WHERE d.phase IN ('sending', 'uncertain') OR (d.phase = 'following' AND (d.handled_at IS NULL OR d.handled_at > ?1))
    OR (d.removal_at IS NOT NULL AND (d.looked_at IS NULL OR d.looked_at <= d.removal_until))
@@ -958,7 +958,7 @@ func (q *Queries) MarkAbsentDownloads(ctx context.Context, arg MarkAbsentDownloa
 const openDownloadOfRelease = `-- name: OpenDownloadOfRelease :many
 SELECT id FROM downloads
 WHERE client_id = ?1 AND fingerprint = ?2
-  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing AND removed_at IS NULL))
+  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing AND removed_at IS NULL AND handled_at IS NULL))
 LIMIT 1
 `
 

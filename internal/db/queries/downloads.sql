@@ -44,7 +44,7 @@ UPDATE download_clients SET id = id WHERE id = sqlc.arg(id);
 -- name: OpenDownloadOfRelease :many
 SELECT id FROM downloads
 WHERE client_id = sqlc.arg(client_id) AND fingerprint = sqlc.arg(fingerprint)
-  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing AND removed_at IS NULL))
+  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing AND removed_at IS NULL AND handled_at IS NULL))
 LIMIT 1;
 
 -- What a client must still get, and every open job of it.
@@ -53,7 +53,7 @@ SELECT CAST(COALESCE(SUM(CASE WHEN phase IN ('waiting', 'sending', 'uncertain') 
        CAST(COUNT(*) AS INTEGER) AS all_open
 FROM downloads
 WHERE client_id = sqlc.arg(client_id)
-  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing AND removed_at IS NULL));
+  AND (phase IN ('waiting', 'sending', 'uncertain') OR (phase = 'following' AND job_state NOT IN ('finished', 'failed') AND NOT is_missing AND removed_at IS NULL AND handled_at IS NULL));
 
 -- name: KeepNameOfDownloadClient :exec
 UPDATE downloads SET client_name = (SELECT c.name FROM download_clients AS c WHERE c.id = downloads.client_id)
@@ -143,7 +143,7 @@ WHERE download_clients.id = (SELECT d.client_id FROM downloads AS d WHERE d.id =
 -- who waits for it has some time to see it. A removal without an answer waits for a look, however
 -- old the download is, until the job was seen after its turn.
 -- name: FollowedDownloadClients :many
-SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed') AND NOT d.is_missing AND d.removed_at IS NULL)) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
+SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed') AND NOT d.is_missing AND d.removed_at IS NULL AND d.handled_at IS NULL)) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
 FROM downloads AS d JOIN download_clients AS c ON c.id = d.client_id
 WHERE d.phase IN ('sending', 'uncertain') OR (d.phase = 'following' AND (d.handled_at IS NULL OR d.handled_at > sqlc.arg(given_up_after)))
    OR (d.removal_at IS NOT NULL AND (d.looked_at IS NULL OR d.looked_at <= d.removal_until))

@@ -160,7 +160,7 @@ func (d Download) Open() bool {
 	case DownloadWaiting, DownloadSending, DownloadUnclear:
 		return true
 	case DownloadFollowing:
-		return d.Look.State != DownloadFinished && d.Look.State != DownloadFailed && !d.Missing && d.RemovedAt.IsZero()
+		return d.Look.State != DownloadFinished && d.Look.State != DownloadFailed && !d.Missing && d.RemovedAt.IsZero() && d.HandledAt.IsZero()
 	default:
 		return false
 	}
