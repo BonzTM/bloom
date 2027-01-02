@@ -33,11 +33,12 @@ type fixture struct {
 	on     bool
 	closed error
 
-	mu     sync.Mutex
 	stored *core.IndexerHelper
-	dialed []string
-	calls  []string
 	server *httptest.Server
+
+	mu        sync.Mutex // Guards what the goroutines of the server and the client write.
+	connected []string
+	received  []string
 }
 
 func newFixture(t *testing.T, answer http.HandlerFunc) *fixture {
@@ -49,7 +50,7 @@ func newFixture(t *testing.T, answer http.HandlerFunc) *fixture {
 			t.Error(err)
 		}
 		f.mu.Lock()
-		f.calls = append(f.calls, r.Method+" "+r.URL.Path+" "+r.Header.Get("Content-Type")+" "+string(body))
+		f.received = append(f.received, r.Method+" "+r.URL.Path+" "+r.Header.Get("Content-Type")+" "+string(body))
 		f.mu.Unlock()
 		answer(w, r)
 	}))
@@ -74,6 +75,20 @@ func says(status int, body string) http.HandlerFunc {
 	}
 }
 
+// calls are the requests that the server has got so far.
+func (f *fixture) calls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.received)
+}
+
+// dialed are the addresses of the connections so far.
+func (f *fixture) dialed() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.connected)
+}
+
 func (f *fixture) Do(ctx context.Context, call func(context.Context) error) error {
 	if f.closed != nil {
 		return f.closed
@@ -94,7 +109,7 @@ func (f *fixture) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, 
 
 func (f *fixture) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	f.mu.Lock()
-	f.dialed = append(f.dialed, address)
+	f.connected = append(f.connected, address)
 	f.mu.Unlock()
 	return (&net.Dialer{}).DialContext(ctx, network, f.server.Listener.Addr().String())
 }
@@ -133,16 +148,16 @@ func TestSaveStoresAHelperThatAnswers(t *testing.T) {
 	if err != nil || version != "3.5.2" || f.stored == nil || *f.stored != first || first.Address != home || !core.ValidID(first.ID) {
 		t.Fatalf("saved %+v, %q, %v, and %+v is stored", first, version, err, f.stored)
 	}
-	if want := []string{`POST /v1 application/json {"cmd":"sessions.list"}`}; !slices.Equal(f.calls, want) {
-		t.Errorf("the helper got %q, want %q", f.calls, want)
+	if want := []string{`POST /v1 application/json {"cmd":"sessions.list"}`}; !slices.Equal(f.calls(), want) {
+		t.Errorf("the helper got %q, want %q", f.calls(), want)
 	}
 	again, _, err := f.Save(t.Context(), home)
 	if err != nil || again != first {
 		t.Errorf("the same address again gave %+v, %v", again, err)
 	}
 	other, _, err := f.Save(t.Context(), home+"/v1/")
-	if err != nil || other.ID == first.ID || !strings.HasPrefix(f.calls[2], "POST /v1 ") {
-		t.Errorf("another address gave %+v, %v, and the calls %q", other, err, f.calls)
+	if err != nil || other.ID == first.ID || !strings.HasPrefix(f.calls()[2], "POST /v1 ") {
+		t.Errorf("another address gave %+v, %v, and the calls %q", other, err, f.calls())
 	}
 }
 
@@ -176,8 +191,8 @@ func TestSaveRefusesWhatIsNoHelper(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, test.answer)
-			if _, _, err := f.Save(t.Context(), home); reasonOf(err) != test.want || f.stored != nil || len(f.calls) != 1 {
-				t.Errorf("the error is %v, %+v is stored, and %d calls arrived", err, f.stored, len(f.calls))
+			if _, _, err := f.Save(t.Context(), home); reasonOf(err) != test.want || f.stored != nil || len(f.calls()) != 1 {
+				t.Errorf("the error is %v, %+v is stored, and %d calls arrived", err, f.stored, len(f.calls()))
 			}
 		})
 	}
@@ -244,8 +259,8 @@ func TestSaveKeepsTheAddressRules(t *testing.T) {
 			if reasonOf(err) != test.want || (err == nil) != (test.want == "") {
 				t.Errorf("the error is %v, want %q", err, test.want)
 			}
-			if connected := len(f.dialed) != 0; connected != (test.want == "") || connected != (f.stored != nil) {
-				t.Errorf("connections to %q, and %+v is stored", f.dialed, f.stored)
+			if connected := len(f.dialed()) != 0; connected != (test.want == "") || connected != (f.stored != nil) {
+				t.Errorf("connections to %q, and %+v is stored", f.dialed(), f.stored)
 			}
 		})
 	}
@@ -304,8 +319,8 @@ func TestNoCallWhileTheModuleIsOff(t *testing.T) {
 	if err := f.CheckConnection(t.Context(), "one"); !errors.Is(err, core.ErrModuleOff) || reasonOf(err) != "" {
 		t.Errorf("the check: %v", err)
 	}
-	if _, _, err := f.Save(t.Context(), "http://10.0.0.6:8191"); !errors.Is(err, core.ErrModuleOff) || f.stored.ID != "one" || len(f.dialed) != 0 {
-		t.Errorf("the save: %v, stored %+v, connections to %q", err, f.stored, f.dialed)
+	if _, _, err := f.Save(t.Context(), "http://10.0.0.6:8191"); !errors.Is(err, core.ErrModuleOff) || f.stored.ID != "one" || len(f.dialed()) != 0 {
+		t.Errorf("the save: %v, stored %+v, connections to %q", err, f.stored, f.dialed())
 	}
 }
 
