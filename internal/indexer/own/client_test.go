@@ -728,6 +728,28 @@ func TestTheLimitKeepsTheNewestReleases(t *testing.T) {
 	}
 }
 
+// A list of groups orders the groups only. So a new release in the last one comes first too.
+func TestTheLimitKeepsTheNewestReleasesOfGroups(t *testing.T) {
+	for id, form := range map[string]struct{ release, group, answer string }{
+		"passthepopcorn": {`{"Id":%d,"ReleaseName":"%s","UploadTime":"%s"}`, `{"GroupId":"%d","Torrents":[%s]}`, `{"TotalResults":"2","Movies":[%s]}`},
+		"redacted": {
+			`{"torrentId":%d,"remasterTitle":"%s","time":"%s"}`, `{"groupId":%d,"groupName":"Album","torrents":[%s]}`,
+			`{"status":"success","response":{"results":[%s]}}`,
+		},
+	} {
+		first := make([]string, 0, maxResults)
+		for index := range maxResults {
+			first = append(first, fmt.Sprintf(form.release, index+1, fmt.Sprintf("Old %d", index), testNow.Add(-time.Duration(index+2)*time.Hour).Format(time.DateTime)))
+		}
+		second := fmt.Sprintf(form.release, 900, "Newest", testNow.Add(-time.Hour).Format(time.DateTime))
+		answer := fmt.Sprintf(form.answer, fmt.Sprintf(form.group, 3, strings.Join(first, ","))+","+fmt.Sprintf(form.group, 4, second))
+		results, err := newClient(t, newWorld(t, says(http.StatusOK, answer)), id).Search(t.Context(), core.IndexerQuery{})
+		if err != nil || len(results.Releases) != maxResults || !strings.Contains(results.Releases[0].Title, "Newest") || !strings.Contains(results.Releases[maxResults-1].Title, "Old 98") {
+			t.Errorf("%s: %d results, %v", id, len(results.Releases), err)
+		}
+	}
+}
+
 // SD-6: an answer with too many parts, or a very large one, ends this search and no more.
 func TestSD6HostileAnswers(t *testing.T) {
 	parts := `[` + strings.Repeat(`{},`, 200_000) + `{}]`

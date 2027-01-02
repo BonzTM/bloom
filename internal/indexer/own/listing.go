@@ -39,8 +39,9 @@ func (l listing) with(found listing) listing {
 	return l
 }
 
-// byTime is for an answer that has its results as an object, which has no order. The newest come
-// first, and those without a time come last. Where that decides nothing, they stay as they are.
+// byTime is for an answer with groups, or with its results as an object: neither has the
+// releases in order. The newest come first, and those without a time come last. Where that
+// decides nothing, they stay as they are. A flat list keeps the order of the site.
 func (l listing) byTime() listing {
 	slices.SortStableFunc(l.releases, func(one, other core.IndexerRelease) int { return other.PublishedAt.Compare(one.PublishedAt) })
 	return l
