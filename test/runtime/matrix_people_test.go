@@ -404,7 +404,7 @@ func (s *matrixSite) fillSpares(ctx context.Context, t *testing.T) {
 			object{"username": "without-records-" + owner, "password": memberPassword, "role_ids": []string{role}}, &account)
 		s.removable[owner] = account.ID
 	}
-	maps.Copy(s.shared, map[string]string{"spare server": server.Server.ID, "spare manager": manager.Manager.ID, "spare profile": profile.ID})
+	maps.Copy(s.shared, map[string]string{"spare server": server.Server.ID, "spare jellyfin": s.spare.URL, "spare manager": manager.Manager.ID, "spare profile": profile.ID})
 }
 
 // fillInviting leaves an open invite, a signup that stopped halfway, and a password reset.
