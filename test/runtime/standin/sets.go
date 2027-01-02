@@ -70,7 +70,7 @@ func PackSet(definition []byte, date time.Time) ([]byte, error) {
 }
 
 // PackTrackers returns an archive with the definitions of the sites of Indexer that have no
-// API: the two trackers, the ones with a cookie and with a password, PageSites, and FormSites.
+// API: the two trackers, the ones with a cookie, with a password, and with a picture, PageSites, and FormSites.
 func PackTrackers() ([]byte, error) { return packSites(time.Time{}, trackerDefinitions()) }
 
 // PackNewForm is PackTrackers with the definition of formhidden for its new login form.
@@ -81,7 +81,7 @@ func PackNewForm() ([]byte, error) {
 }
 
 func trackerDefinitions() map[string][]byte {
-	files := map[string][]byte{TrackerID: []byte(trackerDefinition), PublicTrackerID: []byte(publicTrackerDefinition), CookieSiteID: []byte(cookieSiteDefinition), PasswordSiteID: []byte(passwordSiteDefinition)}
+	files := map[string][]byte{TrackerID: []byte(trackerDefinition), PublicTrackerID: []byte(publicTrackerDefinition), CookieSiteID: []byte(cookieSiteDefinition), PasswordSiteID: []byte(passwordSiteDefinition), PictureSiteID: []byte(pictureSiteDefinition)}
 	for id, site := range PageSites {
 		files[id] = []byte(site.definition(id))
 	}

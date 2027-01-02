@@ -9,7 +9,6 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
-	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,8 +16,6 @@ import (
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
-	"github.com/BonzTM/bloom/internal/indexer/definition"
-	"github.com/BonzTM/bloom/internal/testutil"
 )
 
 const usualPicture = "  captcha: {type: image, selector: 'img[alt=\"CAPTCHA\"]', input: imagestring}\n"
@@ -39,7 +36,7 @@ func pictureOf(t *testing.T, write func(io.Writer, image.Image) error, width int
 func pictureClient(t *testing.T, w *world, source string, settings map[string]string) *Client {
 	t.Helper()
 	return newClient(t, w, source, func(config *Config) {
-		config.Site.Settings, config.CallGap, config.Pictures = settings, time.Nanosecond, true
+		config.Site.Settings, config.CallGap = settings, time.Nanosecond
 	})
 }
 
@@ -252,7 +249,7 @@ func TestSD5PictureAtAnotherHost(t *testing.T) {
 	}
 	site.got = nil
 	client = newClient(t, w, source, func(config *Config) {
-		config.Site.Settings, config.CallGap, config.Pictures, config.Hosts = nameAndPassword(), time.Nanosecond, true, []string{"api.test"}
+		config.Site.Settings, config.CallGap, config.Hosts = nameAndPassword(), time.Nanosecond, []string{"api.test"}
 	})
 	if picture := askForPicture(t, client); len(picture.Data) == 0 {
 		t.Error("the picture is empty")
@@ -304,7 +301,6 @@ func TestPictureOnAPageWithABase(t *testing.T) {
 			made := func() *Client {
 				return newClient(t, w, source, func(config *Config) {
 					config.Site.Settings, config.CallGap, config.Hosts = nameAndPassword(), time.Nanosecond, []string{"api.test"}
-					config.Pictures = true
 				})
 			}
 			picture, answering := askForPicture(t, made()), made()
@@ -319,6 +315,35 @@ func TestPictureOnAPageWithABase(t *testing.T) {
 				t.Errorf("the reason is %+v", failed)
 			}
 		})
+	}
+}
+
+// A bot check can stand before the picture alone. That is the reason, and not the picture, because
+// a helper can pass it. The next picture of the same form works.
+func TestSD9BotCheckBeforeAPicture(t *testing.T) {
+	t.Parallel()
+	isChecked := true
+	w := newWorld(t, func(writer http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/login.php":
+			write(writer, pictureForm)
+		case isChecked:
+			checked(writer, r)
+		default:
+			write(writer, string(pictureOf(t, png.Encode, 120)))
+		}
+	})
+	client := pictureClient(t, w, formSource(usualForm+usualPicture+usualEnd), nameAndPassword())
+	client.ShowPicture()
+	if sent, err := client.SignIn(t.Context()); sent || kindOf(err) != core.IndexerNeedsHelper {
+		t.Errorf("sent %t, %v", sent, err)
+	}
+	if calls := w.took(); !slices.Equal(calls, []string{"GET site.test/login.php", "GET site.test/image.php?action=regimage&imagehash=h-41"}) {
+		t.Errorf("calls = %q", calls)
+	}
+	isChecked = false
+	if picture := askForPicture(t, client); len(picture.Data) == 0 {
+		t.Error("the picture is empty")
 	}
 }
 
@@ -342,23 +367,6 @@ func TestFieldForTheAnswer(t *testing.T) {
 	client.ShowPicture()
 	if sent, err := client.SignIn(t.Context()); sent || kindOf(err) != core.IndexerNoLoginForm || len(site.got) != 1 {
 		t.Errorf("without the field: sent %t, %v after %q", sent, err, site.got)
-	}
-}
-
-// Until the page can show a picture, a site that has one is not supported.
-func TestPicturesAreNotSupportedYet(t *testing.T) {
-	t.Parallel()
-	read, err := definition.Read([]byte(formSource(usualForm + usualPicture + usualEnd)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	config := Config{Site: definition.Site{Definition: read, Address: "http://site.test/", Settings: nameAndPassword()}, CallGap: time.Second, Reader: definition.NewReader(slog.New(slog.DiscardHandler)), Clock: testutil.NewFakeClock(testNow)}
-	if _, err = New(config); !errors.Is(err, ErrNotSupported) || read.Missing() == "" {
-		t.Errorf("New: %v", err)
-	}
-	config.Pictures = true
-	if _, err = New(config); err != nil {
-		t.Errorf("New with pictures: %v", err)
 	}
 }
 

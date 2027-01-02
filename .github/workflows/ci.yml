@@ -134,13 +134,12 @@ jobs:
       - run: make web-build # the binary embeds it
       - run: make verify-backup # a backup of each database, restored into each database
 
-  # A report (SD-2 of spec 0007), and not a part of verify: no pull request may wait for
-  # a foreign server. The archive comes from the cache. Without it, the job downloads it.
-  # When that fails too, this job fails and says so, but neither a merge nor an image
-  # (image.yml calls this workflow) waits for it. The test checks the SHA-256 of the
-  # files, so a wrong archive is never counted or cached.
+  # SD-2 of spec 0007: Bloom can use at least 549 of the 577 public definitions. A part of
+  # verify, so a merge and an image (image.yml calls this workflow) need it. It calls no site.
+  # The archive comes from the cache of main. Only without it, the job downloads it from
+  # GitHub, and fails when that fails too: then run it again. The test checks the SHA-256 of
+  # the files, so a wrong archive is never counted or cached.
   definitions:
-    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -168,7 +167,7 @@ jobs:
   # required check as passed, so a failed part must turn this job red, not skip it.
   verify:
     if: always()
-    needs: [go, race, web, runtime, upgrade, backup]
+    needs: [go, race, web, runtime, upgrade, backup, definitions]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}

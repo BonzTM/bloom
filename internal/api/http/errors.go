@@ -77,6 +77,7 @@ const (
 	codeIndexerSiteBusy           = "indexer_site_busy"
 	codeIndexerSignedInAgain      = "indexer_signed_in_again"
 	codeLoginWasRefused           = "login_was_refused"
+	codeIndexerPictureNeeded      = "indexer_picture_needed"
 	codeIndexerSiteWaits          = "indexer_site_waits"
 	codeReleaseMoved              = "release_moved"
 	codeSearchExpired             = "search_expired"
@@ -346,6 +347,7 @@ func writeError(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err
 		Reason:    upstreamFailureReason(err, code),
 		Host:      refusedIndexerHost(err, code),
 		Until:     pauseEnd(err),
+		Picture:   pictureToRead(err),
 		Modules:   otherModules(err),
 		RequestID: requestIDFrom(r.Context()),
 	})

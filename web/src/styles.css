@@ -2975,6 +2975,23 @@ form[role="search"]:not(.global-search) {
   overflow-wrap: anywhere;
 }
 
+.picture-question {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+.picture-of-site {
+  margin-bottom: var(--space-5);
+}
+
+/* The pictures have dark letters, also in the dark theme. */
+.picture-question img {
+  background: #fff;
+  border-radius: var(--radius-sm);
+  max-width: 100%;
+}
+
 .setting-note-text {
   white-space: pre-line;
 }

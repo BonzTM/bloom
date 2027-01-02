@@ -26,6 +26,12 @@ const REASONS: Readonly<Record<string, string>> = {
     "The site checks that a person with a browser is there, and Bloom cannot pass that yet. Your settings are not the cause.",
   bot_check_elsewhere:
     "Another host that the site uses checks that a person with a browser is there, and Bloom cannot pass that.",
+  needs_picture:
+    "The site shows a picture that a person has to read before it lets Bloom in, so nothing was sent. Choose Test at the site, and enter what you see.",
+  picture_unusable:
+    "The site wants a person to read a picture, but it sent none that Bloom can show. Nothing was sent. Try a new picture, or look at the login page of the site with your browser.",
+  login_or_picture_refused:
+    "The site refuses the login or your answer to its picture, and does not say which. Check the name and the password, then try a new picture.",
   wrong_protocol:
     "The site answers, but for the other kind. Choose the other kind and try again.",
   malformed:

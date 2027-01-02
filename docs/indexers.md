@@ -129,7 +129,7 @@ The list says why, since when, and when Bloom tries again. The other sites go on
 | the first failure | 1 minute |
 | more failures in a row | 5, 10, 20, 40, and then 60 minutes |
 | a site that says how long to wait | as long as it says, up to 24 hours |
-| a refused or missing API key, an old cookie, a refused name and password, or a missing code of an app | 6 hours |
+| a refused or missing API key, an old cookie, a refused name and password, a missing code of an app, or a picture that nobody has read | 6 hours |
 
 Bloom then checks the site with its next regular call, which can be up to 15 minutes later. **Test**
 does not wait: it asks the site now, and a good answer ends the wait. A restart of Bloom keeps the
@@ -193,7 +193,29 @@ When Bloom does not find the login form of a site, the site often wants somethin
 you are no robot. Open the site with your browser to see it. Bloom never sends the password to another host, also
 when you have allowed that host.
 
-Bloom cannot use sites yet that show a picture that a person has to read.
+## Sites that show a picture at their login
+
+WARNING: Many of these sites count a wrong answer as a wrong password, and lock out who is wrong too often. Look
+closely before you answer.
+
+Some sites with a name and a password also show a picture that a person has to read. Bloom never reads it
+itself, and sends it to no service.
+
+1. Add the site as every other one, and choose **Check and save**. Bloom shows the picture of the site.
+2. Enter what you see. When the site also asks for a code of an app, enter a new one.
+3. Choose **Check and save** again. Bloom sends your login with your answer.
+
+Choose **Show a new picture** when you cannot read one. That costs no answer. You have ten minutes for each picture,
+and the site can end it earlier.
+
+Bloom cannot sign in there by itself again. So it stays signed in as long as the site allows. When the site
+has forgotten it, or after you restored a backup, the list says that the site shows a picture. Bloom sends
+nothing meanwhile. Choose **Test** beside the site, and read the new picture.
+
+- When the login or the answer was wrong, most sites do not say which. Check your name and your password too.
+- Bloom sends at most three answers in 24 hours without a success. The page says how many are left.
+- When you cannot see the picture, there is no other way to sign in at such a site. Somebody else with the permission
+  to change these settings can add or test the site for you, and read the picture.
 
 ## Sites that Bloom knows without a definition
 

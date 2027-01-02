@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"path"
@@ -26,15 +27,17 @@ const (
 	setFiles  = 577
 	// usableSites are those of which no part is missing. It grows with each part of the
 	// format that Bloom learns.
-	usableSites = 529
+	usableSites = 571
+	// neededSites are the 95% that spec 0007 demands (SD-2).
+	neededSites = 549
 	// formSites have a login form without a picture.
 	formSites = 84
 	setCommit = "ed76c8a33982323ed26881b330c68d103a95b83d"
 )
 
-// SD-2 as a report: how many definitions of the real set Bloom reads, and why it does
-// not read the others. The count has no lower limit yet. It gets one with number 8 of
-// the pull requests of spec 0007: at least 549.
+// SD-2: how many definitions of the real set Bloom reads, and why it does
+// not read the others. CI demands the 95% of the spec, and the exact number, so that each
+// change of it is seen.
 func TestSD2CountTheRealSet(t *testing.T) {
 	files := realSet(t)
 	var before, after runtime.MemStats
@@ -74,6 +77,9 @@ func TestSD2CountTheRealSet(t *testing.T) {
 	}
 	if missing[""] != usableSites {
 		t.Errorf("Bloom can use %d sites, want %d", missing[""], usableSites)
+	}
+	if missing[""] < neededSites {
+		t.Errorf("Bloom can use %d of %d sites, and spec 0007 demands %d", missing[""], setFiles, neededSites)
 	}
 	for _, reason := range refused {
 		t.Logf("not read: %s", reason)
@@ -222,4 +228,46 @@ func realSet(t *testing.T) map[string][]byte {
 		t.Fatalf("the set has %d files with SHA-256 %s, want %d with %s", len(files), got, setFiles, setDigest)
 	}
 	return files
+}
+
+// Most sites with a picture run the same software, NexusPHP. Each of their definitions finds its
+// picture on a page as that software writes it, and puts the answer beside the hidden field
+// that belongs to the picture.
+func TestSD2PicturesOfTheRealSet(t *testing.T) {
+	const page = `<form method="post" action="takelogin.php"><input type="hidden" name="secret" value="s-1"><input type="text" name="username"><input type="password" name="password">` +
+		`<input type="text" name="two_step_code"><img src="image.php?action=regimage&amp;imagehash=h-41&amp;secret=s-1" border="0" alt="CAPTCHA" />` +
+		`<input type="text" name="imagestring"><input type="hidden" name="imagehash" value="h-41"></form>`
+	pictures, found := 0, 0
+	reader := NewReader(slog.New(slog.DiscardHandler))
+	for name, data := range realSet(t) {
+		definition, err := Read(data)
+		if err != nil || definition.Login == nil || definition.Login.Captcha == nil {
+			continue
+		}
+		pictures++
+		if definition.Login.Captcha.Input != "imagestring" || definition.Login.Captcha.Selector.Source.Source != `img[alt="CAPTCHA"]` {
+			continue
+		}
+		found++
+		site := Site{Definition: definition, Address: definition.Links[0], Settings: map[string]string{"username": "me", "password": "p-1"}}
+		_, run, err := site.FormRequest(t.Context(), time.Now())
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		form, err := reader.ReadForm(t.Context(), definition, run, []byte(page))
+		if err != nil || form.Picture == nil || form.Picture.Address != "image.php?action=regimage&imagehash=h-41&secret=s-1" {
+			t.Errorf("%s: %+v, %v", name, form, err)
+			continue
+		}
+		filled, err := site.FillForm(t.Context(), run, form, "aB3x")
+		for _, want := range []FormField{{"imagestring", "aB3x"}, {"imagehash", "h-41"}, {"username", "me"}, {"password", "p-1"}} {
+			if err != nil || !slices.Contains(filled.Fields, want) {
+				t.Errorf("%s: %s is not in %+v, %v", name, want.Name, filled.Fields, err)
+			}
+		}
+	}
+	if pictures != 42 || found != 31 {
+		t.Errorf("%d definitions have a picture, and %d are of NexusPHP, want 42 and 31", pictures, found)
+	}
 }

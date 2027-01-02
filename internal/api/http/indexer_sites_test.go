@@ -34,6 +34,7 @@ type fakeIndexerSites struct {
 	// definition makes it a site without an API.
 	definition *core.IndexerSiteDefinition
 	form       sets.SiteForm
+	picture    indexer.PictureWish
 }
 
 func (f *fakeIndexerSites) site() core.IndexerSite {
@@ -67,12 +68,12 @@ func (f *fakeIndexerSites) answer(call string) (core.IndexerSite, error) {
 }
 
 func (f *fakeIndexerSites) Create(_ context.Context, settings indexer.Settings) (core.IndexerSite, error) {
-	f.settings = settings
+	f.settings, f.picture = settings, settings.Picture
 	return f.answer("create")
 }
 
 func (f *fakeIndexerSites) Update(_ context.Context, _ string, revision int64, settings indexer.Settings) (core.IndexerSite, error) {
-	f.settings, f.revision = settings, revision
+	f.settings, f.revision, f.picture = settings, revision, settings.Picture
 	return f.answer("update")
 }
 
@@ -81,12 +82,12 @@ func (f *fakeIndexerSites) Delete(context.Context, string) error {
 	return err
 }
 
-func (f *fakeIndexerSites) Test(context.Context, string) (core.IndexerSite, error) {
+func (f *fakeIndexerSites) TestWithPicture(_ context.Context, _ string, confirmed bool, wish indexer.PictureWish) (core.IndexerSite, error) {
+	f.picture = wish
+	if confirmed {
+		return f.answer("confirmed test")
+	}
 	return f.answer("test")
-}
-
-func (f *fakeIndexerSites) TestConfirmed(context.Context, string) (core.IndexerSite, error) {
-	return f.answer("confirmed test")
 }
 
 func (f *fakeIndexerSites) Switch(_ context.Context, _ string, on bool) (core.IndexerSite, error) {

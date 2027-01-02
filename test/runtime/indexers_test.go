@@ -58,6 +58,8 @@ var loginChecks = []indexerCheck{
 	{"refused-password", checkRefusedPassword},
 	{"password-cut-off", checkPasswordCutOff},
 	{"form-sites", checkFormSites},
+	{"picture-site", checkPictureSite},
+	{"wrong-pictures", checkWrongPictures},
 	{"new-login-form", checkNewLoginForm},
 }
 

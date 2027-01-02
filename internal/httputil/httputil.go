@@ -41,6 +41,8 @@ type ErrorResponse struct {
 	// Until is when a call can work again. It is present only for indexer_site_waits, and for a
 	// login that Bloom does not send for now.
 	Until *time.Time `json:"until,omitzero"`
+	// Picture is what a person has to read first. It is present only for indexer_picture_needed.
+	Picture *PictureToRead `json:"picture,omitzero"`
 	// Modules names other modules. It is present only for module_missing and
 	// module_in_use.
 	Modules []string `json:"modules,omitzero"`
@@ -50,6 +52,17 @@ type ErrorResponse struct {
 	// RequestID is the correlation id, echoed in the body (not only the header) so
 	// a client can quote it. Omitted when absent.
 	RequestID string `json:"request_id,omitzero"`
+}
+
+// PictureToRead is a picture of another site. The same request goes out again with its ticket
+// and with what it shows.
+type PictureToRead struct {
+	// Type is image/png, image/jpeg, or image/gif.
+	Type   string `json:"type"`
+	Data   []byte `json:"data"`
+	Ticket string `json:"ticket"`
+	// SendingsLeft is how many answers can still go out in this day, or 0 when nobody counts them.
+	SendingsLeft int `json:"sendings_left"`
 }
 
 // FieldError carries one validation failure against one input field.

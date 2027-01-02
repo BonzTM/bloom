@@ -443,17 +443,12 @@ func (l Login) method() string { return cmp.Or(l.Method, loginByForm) }
 // noProofOfLogin is for a definition that does not say what a good sign-in looks like.
 const noProofOfLogin = "Bloom cannot tell whether a sign-in at this site was good"
 
-// NoPictures is what Missing says for a site with a picture at its login.
-const NoPictures = "Bloom cannot show the picture yet that a person has to read"
-
 // Missing says what Bloom cannot do yet for a site with this definition, for an operator.
 // It is empty when the site can work.
 func (d *Definition) Missing() string {
 	switch {
 	case d.Login != nil && d.Login.Method == loginByPost && d.Login.Captcha != nil:
 		return "Bloom can show a picture only for a login form"
-	case d.Login != nil && d.Login.Captcha != nil:
-		return NoPictures
 	case d.Login != nil && d.Login.Method == loginByPost && (len(d.Login.Errors) == 0 || d.Login.Test == nil || d.Login.Test.Selector == nil):
 		return noProofOfLogin
 	case d.Login != nil && d.Login.method() == loginByForm && d.Login.Test != nil && d.Login.Test.Selector == nil:

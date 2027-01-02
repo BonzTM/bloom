@@ -26,8 +26,7 @@ type indexerSites interface {
 	Create(ctx context.Context, settings indexer.Settings) (core.IndexerSite, error)
 	Update(ctx context.Context, id string, revision int64, settings indexer.Settings) (core.IndexerSite, error)
 	Delete(ctx context.Context, id string) error
-	Test(ctx context.Context, id string) (core.IndexerSite, error)
-	TestConfirmed(ctx context.Context, id string) (core.IndexerSite, error)
+	TestWithPicture(ctx context.Context, id string, confirmed bool, wish indexer.PictureWish) (core.IndexerSite, error)
 	Switch(ctx context.Context, id string, on bool) (core.IndexerSite, error)
 	// Form is for a site with a definition.
 	Form(ctx context.Context, id string, newer bool) (sets.SiteForm, error)
@@ -50,8 +49,35 @@ type indexerSiteRequest struct {
 	Settings           map[string]*string `json:"settings"`
 	// ConfirmLogin sends a name and a password again that the site has refused.
 	ConfirmLogin bool `json:"confirm_login"`
+	// Picture is what a person has read for an indexer_picture_needed of this same request.
+	Picture pictureAnswer `json:"picture"`
 	// Revision is the one that the caller saw. Only a change has it.
 	Revision *int64 `json:"revision"`
+}
+
+// pictureAnswer comes with the ticket of the picture that it is for.
+type pictureAnswer struct {
+	Ticket string `json:"ticket"`
+	Answer string `json:"answer"`
+}
+
+// wishOf says who can read a picture. A ticket of somebody else does not fit.
+func (p pictureAnswer) wishOf(r *http.Request) indexer.PictureWish {
+	account, _ := accountFrom(r.Context())
+	return indexer.PictureWish{AccountID: account.ID, Ticket: p.Ticket, Answer: p.Answer}
+}
+
+type testIndexerSiteRequest struct {
+	Picture pictureAnswer `json:"picture"`
+}
+
+// pictureToRead leaves out everything that is only for the site.
+func pictureToRead(err error) *httputil.PictureToRead {
+	picture, ok := errors.AsType[*indexer.PictureError](err)
+	if !ok {
+		return nil
+	}
+	return &httputil.PictureToRead{Type: picture.Type, Data: picture.Data, Ticket: picture.Ticket, SendingsLeft: picture.SendingsLeft}
 }
 
 // credentialChange is an entered key or password. Nothing or an empty text keeps the stored one, as
@@ -157,12 +183,13 @@ func indexerSiteDTO(site core.IndexerSite) indexerSiteResponse {
 	return response
 }
 
-func (request indexerSiteRequest) settings() indexer.Settings {
+func (request indexerSiteRequest) settings(r *http.Request) indexer.Settings {
 	return indexer.Settings{
 		Protocol: request.Protocol, Name: request.Name, Address: request.Address, Hosts: request.AllowedHosts,
 		SearchesPerDay: request.SearchesPerDay, FetchesPerDay: request.FetchesPerDay,
 		APIKey: core.NewSecretText(request.APIKey.entered), RemoveKey: request.APIKey.remove,
 		DefinitionID: request.DefinitionID, DefinitionChecksum: request.DefinitionChecksum, ConfirmLogin: request.ConfirmLogin, Values: request.Settings,
+		Picture: request.Picture.wishOf(r),
 	}
 }
 
@@ -194,7 +221,7 @@ func (s *Server) handleCreateIndexerSite(w http.ResponseWriter, r *http.Request)
 		s.writeValidation(w, r, []httputil.FieldError{{Field: "revision", Code: "invalid", Message: "must be absent for a new site"}})
 		return
 	}
-	site, err := s.indexerSites.Create(r.Context(), request.settings())
+	site, err := s.indexerSites.Create(r.Context(), request.settings(r))
 	s.answerIndexerSite(w, r, "create", http.StatusCreated, site, err)
 }
 
@@ -211,7 +238,7 @@ func (s *Server) handleUpdateIndexerSite(w http.ResponseWriter, r *http.Request)
 		s.writeValidation(w, r, []httputil.FieldError{{Field: "revision", Code: "required", Message: "must be the revision that you read"}})
 		return
 	}
-	site, err := s.indexerSites.Update(r.Context(), id, *request.Revision, request.settings())
+	site, err := s.indexerSites.Update(r.Context(), id, *request.Revision, request.settings(r))
 	s.answerIndexerSite(w, r, "update", http.StatusOK, site, err)
 }
 
@@ -220,19 +247,25 @@ func (s *Server) handleTestIndexerSite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	test := s.indexerSites.Test
+	confirmed := false
 	switch r.URL.Query().Get("confirm_login") {
 	case "", "false":
 	case "true":
-		test = s.indexerSites.TestConfirmed
+		confirmed = true
 	default:
 		s.writeValidation(w, r, []httputil.FieldError{{Field: "confirm_login", Code: "invalid", Message: "must be true or false"}})
 		return
 	}
+	var request testIndexerSiteRequest
+	if r.ContentLength != 0 { // Most tests have no body.
+		if request, ok = decodeRequest[testIndexerSiteRequest](s, w, r); !ok {
+			return
+		}
+	}
 	if !s.allowIndexerCheck(w, r) {
 		return
 	}
-	site, err := test(r.Context(), id)
+	site, err := s.indexerSites.TestWithPicture(r.Context(), id, confirmed, request.Picture.wishOf(r))
 	s.answerIndexerSite(w, r, "test", http.StatusOK, site, err)
 }
 
@@ -354,7 +387,7 @@ func (s *Server) auditIndexerSite(r *http.Request, action, id string, err error)
 	}
 	if err != nil {
 		event.Result, event.Reason = telemetry.AuditFailure, "failed"
-		if _, code := errorClass(err); code == codeIndexerCheckFailed {
+		if _, code := errorClass(err); code == codeIndexerCheckFailed || code == codeIndexerPictureNeeded {
 			event.Reason = indexer.FailureReason(err)
 		}
 	}
@@ -389,6 +422,8 @@ func indexerErrorClass(err error) (int, string, bool) {
 		return http.StatusConflict, codeIndexerDefinitionChanged, true
 	case errors.Is(err, core.ErrModuleOff): // It can end a call in the middle.
 		return 0, "", false
+	case pictureToRead(err) != nil:
+		return http.StatusConflict, codeIndexerPictureNeeded, true
 	case errors.As(err, &failed):
 		return http.StatusUnprocessableEntity, codeIndexerCheckFailed, true
 	default:

@@ -4,7 +4,11 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
-import type { IndexerSite, IndexerSiteInput } from "../api/indexer-schemas.js";
+import type {
+  IndexerSite,
+  IndexerSiteInput,
+  PictureAnswer,
+} from "../api/indexer-schemas.js";
 import { useModuleNews } from "../../modules/hooks/modules-queries.js";
 import { useIndexersApi } from "../indexers-context.js";
 
@@ -87,8 +91,12 @@ export function useTestIndexerSite(accountId: string) {
     mutationFn: ({
       site,
       confirmed = false,
-    }: Readonly<{ site: IndexerSite; confirmed?: boolean }>) =>
-      api.test(site.id, confirmed),
+      picture,
+    }: Readonly<{
+      site: IndexerSite;
+      confirmed?: boolean;
+      picture?: PictureAnswer;
+    }>) => api.test(site.id, confirmed, picture),
     onError: news,
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: sitesKey(accountId) }),

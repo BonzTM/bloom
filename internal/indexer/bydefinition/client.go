@@ -38,9 +38,6 @@ type Config struct {
 	Hosts []string
 	// Admit is asked before each further call, such as a redirect.
 	Admit func(ctx context.Context) error
-	// Pictures makes it usable for a site whose login has a picture. Nobody sets it before the
-	// page can show one.
-	Pictures bool
 	// Reader is the one of the process.
 	Reader *definition.Reader
 	Clock  core.Clock
@@ -79,7 +76,7 @@ func New(config Config) (*Client, error) {
 	if config.Site.Definition == nil || config.Reader == nil || config.Clock == nil || config.CallGap <= 0 {
 		return nil, fmt.Errorf("site with a definition: %w", core.ErrInvalidArgument)
 	}
-	if missing := config.Site.Definition.Missing(); missing != "" && (missing != definition.NoPictures || !config.Pictures) {
+	if missing := config.Site.Definition.Missing(); missing != "" {
 		return nil, fmt.Errorf("%w: %s", ErrNotSupported, missing)
 	}
 	pasted, err := config.Site.PastedCookies(context.Background(), config.Clock.Now())

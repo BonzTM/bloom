@@ -134,6 +134,9 @@ export type DefinitionSourceInput = Readonly<{
 }>;
 
 // What an operator enters. Without `api_key` a stored key stays, and null removes it.
+// What a person has read in a picture, with its ticket.
+export type PictureAnswer = Readonly<{ ticket: string; answer: string }>;
+
 export type IndexerSiteInput = Readonly<{
   name: string;
   address: string;
@@ -142,6 +145,7 @@ export type IndexerSiteInput = Readonly<{
   fetches_per_day: number | null;
   // Sends a login once more that the site has refused.
   confirm_login?: true;
+  picture?: PictureAnswer;
 }> &
   (
     | Readonly<{ protocol: IndexerProtocol; api_key?: string | null }>
