@@ -90,7 +90,11 @@ it("blocks a failed download after a question, which handles it", async () => {
   const row = await rowOf(/^Zoë/u);
   expect(row).toHaveTextContent("Blocked just now");
   expect(row).toHaveTextContent("The release is blocked.");
-  expect(within(row).queryByRole("button")).toBeNull();
+  expect(
+    within(row)
+      .getAllByRole("button")
+      .map((one) => one.textContent),
+  ).toEqual(["Remove… Zoë"]); // Nothing else is left to do for the release.
 });
 
 it("handles a removed download with the block, also one that had finished", async () => {

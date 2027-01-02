@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/downloader"
@@ -263,6 +264,39 @@ func TestATorrentIsFoundAfterItsIDChanged(t *testing.T) {
 	}
 	if calls := s.received("torrents/delete"); len(calls) != 1 || calls[0].values.Get("hashes") != now {
 		t.Errorf("calls %+v", calls)
+	}
+}
+
+// DL-12: the files always stay, and the person reads how long it was seeded.
+func TestPlanRemoval(t *testing.T) {
+	t.Parallel()
+	const keep = core.DownloadRemovalKeepsFiles
+	for name, test := range map[string]struct {
+		torrent map[string]any
+		want    core.DownloadRemovalPlan
+		err     core.DownloadClientReason
+	}{
+		"it downloads": {nil, core.DownloadRemovalPlan{Way: keep, Size: 10, Folder: "/downloads/tv/x/Film"}, ""},
+		"it is seeded": {
+			map[string]any{"state": "stalledUP", "seeding_time": 111659, "ratio": 0.42},
+			core.DownloadRemovalPlan{Way: keep, Size: 10, Folder: "/downloads/tv/x/Film", Seeded: core.Seeding{Time: 111659 * time.Second, Percent: 42}},
+			"",
+		},
+		"its files are gone":        {map[string]any{"state": "missingFiles"}, core.DownloadRemovalPlan{Way: keep, Size: 10, Folder: "/downloads/tv/x/Film"}, ""},
+		"a magnet without its data": {map[string]any{"state": "metaDL", "size": -1, "content_path": ""}, core.DownloadRemovalPlan{Way: keep, Folder: "/downloads/tv/x"}, ""},
+		"its files are moved":       {map[string]any{"state": "moving"}, core.DownloadRemovalPlan{Refusal: core.DownloadRemovalBusy, Size: 10, Folder: "/downloads/tv/x/Film"}, ""},
+		"without its mark":          {map[string]any{"tags": "keep"}, core.DownloadRemovalPlan{}, core.DownloadClientJobChanged},
+		"another torrent":           {map[string]any{"hash": strings.Repeat("b", 40)}, core.DownloadRemovalPlan{}, core.DownloadClientJobGone},
+	} {
+		s := newStandin(t, "5.3.2")
+		s.torrents = []map[string]any{record(test.torrent)}
+		plan, err := s.client().PlanRemoval(t.Context(), core.DownloadJobRef{ID: hashA, Mark: mark("a")})
+		if downloader.ReasonOf(err) != test.err || plan != test.want {
+			t.Errorf("%s: %+v, %v, want %+v", name, plan, err, test.want)
+		}
+		if len(s.received("torrents/delete")) != 0 {
+			t.Errorf("%s: a question removed something", name)
+		}
 	}
 }
 

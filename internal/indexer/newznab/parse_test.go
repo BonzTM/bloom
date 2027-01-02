@@ -17,11 +17,13 @@ func TestParseFeedReadsWhatASiteSays(t *testing.T) {
 		`<enclosure url="http://site.test/f.torrent" length="7" type="application/x-bittorrent"/>` +
 		`<torznab:attr name="category" value="2000"/><torznab:attr name="category" value="2040"/>` +
 		`<torznab:attr name="category" value="2000"/><torznab:attr name="size" value="9"/>` +
-		`<torznab:attr name="seeders" value="0"/><torznab:attr name="peers" value="many"/></item>`
+		`<torznab:attr name="seeders" value="0"/><torznab:attr name="peers" value="many"/>` +
+		`<torznab:attr name="minimumseedtime" value="259200"/><torznab:attr name="minimumratio" value="1.1"/></item>`
 	zero := 0
 	want := core.IndexerRelease{
 		Title: "Série & more", ID: core.NewSecretText("http://site.test/1"), Link: core.NewSecretText("http://site.test/f.torrent"), Size: 9,
 		PublishedAt: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), Categories: []int{2000, 2040}, Seeders: &zero,
+		Seeding: core.Seeding{Time: 72 * time.Hour, Percent: 110},
 	}
 	results := parseFeed([]byte(feed(source)), core.IndexerTorznab, noSecret)
 	if len(results.Releases) != 1 || !reflect.DeepEqual(results.Releases[0], want) {

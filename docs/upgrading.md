@@ -73,6 +73,7 @@ The number is the migration that a version brings.
 | 00071 handled downloads | Downloads that finished more than 14 days ago come to **Needs you**. Their time counts from the end that the client named, or else from the last look. An older version ignores what is handled, and keeps it. A down migration deletes it, and not the downloads. |
 | 00072 removed downloads | Nothing. An older version shows a job that you removed with Bloom as missing when it was not finished, and keeps what Bloom knows about it. A down migration deletes that, and not the downloads. |
 | 00073 blocked releases | It adds an empty table. An older version ignores it, and sends a blocked release again when somebody asks for it. A down migration deletes it, and nothing is blocked any more. |
+| 00074 seeding wishes | Nothing. Bloom keeps what a site asks for from the next search on. An older version ignores it. A down migration deletes it. |
 
 ### Modules that are turned on
 

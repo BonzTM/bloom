@@ -2,6 +2,7 @@ package qbittorrent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -207,6 +208,26 @@ func (c *Client) Remove(ctx context.Context, ref core.DownloadJobRef) error {
 	values := url.Values{"hashes": {one.Hash}, "deleteFiles": {"false"}}
 	_, err = c.post(ctx, operation, "torrents/delete", formType, []byte(values.Encode()))
 	return downloader.WithDelivery(err, "")
+}
+
+// PlanRemoval says what would happen to the torrent. Its files always stay. While qBittorrent moves
+// them, they are in two folders, so it waits.
+func (c *Client) PlanRemoval(ctx context.Context, ref core.DownloadJobRef) (core.DownloadRemovalPlan, error) {
+	if err := checkRef(ref); err != nil {
+		return core.DownloadRemovalPlan{}, err
+	}
+	one, err := c.ours(ctx, "plan a removal", ref)
+	if err != nil {
+		return core.DownloadRemovalPlan{}, err
+	}
+	plan := core.DownloadRemovalPlan{
+		Way: core.DownloadRemovalKeepsFiles, Size: max(one.Size, 0), Folder: downloader.Shown(cmp.Or(one.Content, one.folder()), c.guard.HoldsSecret),
+		Seeded: core.SeedingDone(one.Seeded, one.Ratio),
+	}
+	if one.State == "moving" {
+		plan.Way, plan.Refusal = "", core.DownloadRemovalBusy
+	}
+	return plan, nil
 }
 
 func (c *Client) post(ctx context.Context, operation, path, contentType string, body []byte) (outbound.Response, error) {

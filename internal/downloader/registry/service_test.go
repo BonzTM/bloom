@@ -155,6 +155,10 @@ func (*object) Jobs(context.Context) (core.DownloadJobs, error) { return core.Do
 
 func (*object) Add(context.Context, core.DownloadAddition) (string, error) { return "", nil }
 
+func (*object) PlanRemoval(context.Context, core.DownloadJobRef) (core.DownloadRemovalPlan, error) {
+	return core.DownloadRemovalPlan{}, nil
+}
+
 func (*object) Remove(context.Context, core.DownloadJobRef) error { return nil }
 
 func (o *object) call(ctx context.Context) error {

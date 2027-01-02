@@ -239,3 +239,28 @@ func testHandledIsNotOpen(t *testing.T, s *downloadSuite) {
 		t.Error("the release of a handled download cannot be sent again")
 	}
 }
+
+// After a step back, the older version finds a removal whose kind it does not know. It still reads
+// the download, and follows its job.
+func testRemovalOfANewerVersion(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	download := s.create(t, "print")
+	s.saw(t, download, 0, core.DownloadDownloading)
+	s.begin(t, download.ID, core.DownloadRemovalKeepsFiles, 10*time.Second)
+	if _, err := s.pool.ExecContext(t.Context(), "UPDATE downloads SET removal_how = 'something_new'"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.get(t, download.ID); got.Removal.Way != "something_new" || got.RemovalState(siteStart.Add(time.Hour)) != core.DownloadRemovalUnclear {
+		t.Errorf("before the next look: %+v", got.Removal)
+	}
+	s.viewOf(t, download.ID)
+	s.saw(t, download, 2*time.Minute, core.DownloadDownloading)
+	if got := s.get(t, download.ID); got.RemovalState(siteStart.Add(time.Hour)) != core.DownloadRemovalFailed || !got.Removable(siteStart.Add(time.Hour)) {
+		t.Errorf("the job is still there: %+v", got)
+	}
+	s.absent(t, 3*time.Minute)
+	s.absent(t, 9*time.Minute)
+	if got := s.get(t, download.ID); !got.Missing {
+		t.Errorf("the job is gone: %+v", got)
+	}
+}

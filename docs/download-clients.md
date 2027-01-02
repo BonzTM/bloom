@@ -118,12 +118,12 @@ day, Bloom follows it again. Moving its files in qBittorrent does not count as t
 **Retry** sends the release of a download that failed or is missing once more, to the same client, also after you removed the failed job. It is a new download with
 the same title, and the old one goes to **Ended**. It fetches the file again, so it also counts for a daily limit of the site.
 You need `releases.search` too. The row says why when Bloom cannot do it: the client was removed, the site does not have the
-file any more, or a failed torrent is still in qBittorrent, which takes no torrent twice. Remove that one there first.
+file any more, or a failed torrent is still in qBittorrent, which takes no torrent twice. Remove that one first with **Remove…**.
 
 SABnzbd has settings for duplicates. They do not stop a retry of a failed job. A release that SABnzbd **finished** before can be
 refused, paused, or failed there when you send it again, and Bloom shows which.
 
-**Remove…** takes a job out of SABnzbd or NZBGet, and keeps its files. Bloom first asks the client, and then says
+**Remove…** takes a job out of its client, and keeps its files. Bloom first asks the client, and then says
 where the files are and what it can do. It deletes no file.
 
 | | What Bloom offers |
@@ -132,12 +132,17 @@ where the files are and what it can do. It deletes no file.
 | NZBGet, finished | **Remove the job, keep its files** |
 | NZBGet, waiting, downloading, or paused | **Pause it there**. NZBGet would delete what it has of the job. The job and its folder stay, and Bloom follows it no more. When somebody resumes it within a day, Bloom follows it again |
 | NZBGet, failed or held for your attention | nothing, because NZBGet can delete the whole folder with the job, also files of others. Look at the folder, and remove the job in NZBGet |
-| qBittorrent | nothing yet. Remove the torrent there |
+| qBittorrent, each torrent whose files it does not move now | **Remove the job, keep its files**. It is not seeded any more after that. What an unfinished torrent has stays too, and a file can have the ending `.!qB` |
 
 1. Choose **Remove…**, and read the question. When the job changes before you answer, Bloom does nothing and says so. When
    it ends while NZBGet pauses it, it does not count as paused, and **Downloads** shows how it ended.
 2. Choose what it offers. The download comes to **Needs you** as **Removed**, because its files still take space.
 3. Deal with the files, and choose **Handled**.
+
+Some sites with torrents want each of them seeded for a time, or up to a ratio. When the site said so with the result,
+the question has its wish and what the torrent has so far. Bloom only tells you. Many sites are content with one of
+the two. Bloom cannot know that, so it warns when either is missing. It knows nothing about a download from
+before this version, or from a site that does not say it, so look at the rules of the site yourself.
 
 When the answer of the client is lost, Bloom does not ask again. It says so, looks whether the job is gone, and offers
 **Remove…** again when it is still there.

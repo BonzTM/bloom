@@ -386,7 +386,7 @@ func (c *Client) collect(results *core.IndexerResults, base string, answer defin
 			}
 			results.Releases = append(results.Releases, core.IndexerRelease{
 				Title: found.Title, ID: core.NewSecretText(id), Link: core.NewSecretText(link), Size: found.Size,
-				PublishedAt: found.PublishedAt, Categories: found.Categories, Seeders: found.Seeders, Peers: found.Peers,
+				PublishedAt: found.PublishedAt, Categories: found.Categories, Seeders: found.Seeders, Peers: found.Peers, Seeding: found.Seeding,
 			})
 		}
 	}

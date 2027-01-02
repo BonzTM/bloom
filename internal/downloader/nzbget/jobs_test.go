@@ -95,9 +95,20 @@ func TestDL8AWholeQueueIsPaused(t *testing.T) {
 		s := newStandin(t)
 		s.answers["status"] = result(`{"DownloadPaused":true}`)
 		s.answers["listgroups"] = result(record(t, map[string]any{"Status": "QUEUED", "MaxPriority": priority}))
-		if found, err := s.client().Jobs(t.Context()); err != nil || len(found.Jobs) != 1 || found.Jobs[0].State != want {
+		if found, err := s.client().Jobs(t.Context()); err != nil || len(found.Jobs) != 1 || found.Jobs[0].State != want || found.Jobs[0].QueuePaused != (want == core.DownloadPaused) {
 			t.Errorf("priority %d: %+v, %v; want %s", priority, found, err, want)
 		}
+	}
+}
+
+// Somebody, or Bloom, paused this job itself. That stays so when the queue goes on.
+func TestDL8AJobIsPausedInAPausedQueue(t *testing.T) {
+	t.Parallel()
+	s := newStandin(t)
+	s.answers["status"] = result(`{"DownloadPaused":true}`)
+	s.answers["listgroups"] = result(record(t, map[string]any{"Status": "PAUSED"}))
+	if found, err := s.client().Jobs(t.Context()); err != nil || len(found.Jobs) != 1 || found.Jobs[0].State != core.DownloadPaused || found.Jobs[0].QueuePaused {
+		t.Errorf("%+v, %v", found, err)
 	}
 }
 

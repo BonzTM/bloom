@@ -56,6 +56,8 @@ type Result struct {
 	Categories []int
 	// Seeders and Peers are nil when the site does not say them. Peers counts both sides.
 	Seeders, Peers *int
+	// Seeding is what the site asks of who downloads it.
+	Seeding core.Seeding
 }
 
 // Reader reads the answers of all sites with a definition. One process needs one, because

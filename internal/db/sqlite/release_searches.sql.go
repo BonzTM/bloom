@@ -13,11 +13,12 @@ import (
 const addReleaseResult = `-- name: AddReleaseResult :exec
 INSERT INTO release_results (
     search_id, number, site_id, site_name, protocol, title, size, published_at, categories,
-    seeders, peers, fingerprint, sealed, found_at
+    seeders, peers, fingerprint, sealed, found_at, seed_minutes, seed_percent
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5,
     ?6, ?7, ?8, ?9,
-    ?10, ?11, ?12, ?13, ?14
+    ?10, ?11, ?12, ?13, ?14,
+    ?15, ?16
 )
 `
 
@@ -36,6 +37,8 @@ type AddReleaseResultParams struct {
 	Fingerprint []byte
 	Sealed      []byte
 	FoundAt     string
+	SeedMinutes int64
+	SeedPercent int64
 }
 
 func (q *Queries) AddReleaseResult(ctx context.Context, arg AddReleaseResultParams) error {
@@ -54,6 +57,8 @@ func (q *Queries) AddReleaseResult(ctx context.Context, arg AddReleaseResultPara
 		arg.Fingerprint,
 		arg.Sealed,
 		arg.FoundAt,
+		arg.SeedMinutes,
+		arg.SeedPercent,
 	)
 	return err
 }
@@ -190,7 +195,7 @@ func (q *Queries) ForgetReleaseSearches(ctx context.Context, createdAt string) e
 
 const getReleaseResult = `-- name: GetReleaseResult :one
 SELECT search_id, number, site_id, site_name, protocol, title, size, published_at, categories,
-       seeders, peers, fingerprint, sealed, found_at
+       seeders, peers, fingerprint, sealed, found_at, seed_minutes, seed_percent
 FROM release_results WHERE search_id = ?1 AND number = ?2
 `
 
@@ -217,6 +222,8 @@ func (q *Queries) GetReleaseResult(ctx context.Context, arg GetReleaseResultPara
 		&i.Fingerprint,
 		&i.Sealed,
 		&i.FoundAt,
+		&i.SeedMinutes,
+		&i.SeedPercent,
 	)
 	return i, err
 }
@@ -240,7 +247,7 @@ func (q *Queries) GetReleaseSearch(ctx context.Context, id string) (ReleaseSearc
 
 const listReleaseResults = `-- name: ListReleaseResults :many
 SELECT search_id, number, site_id, site_name, protocol, title, size, published_at, categories,
-       seeders, peers, fingerprint, sealed, found_at
+       seeders, peers, fingerprint, sealed, found_at, seed_minutes, seed_percent
 FROM release_results
 WHERE search_id = ?1
   AND (published_at < ?2 OR (published_at = ?2 AND number > ?3))
@@ -284,6 +291,8 @@ func (q *Queries) ListReleaseResults(ctx context.Context, arg ListReleaseResults
 			&i.Fingerprint,
 			&i.Sealed,
 			&i.FoundAt,
+			&i.SeedMinutes,
+			&i.SeedPercent,
 		); err != nil {
 			return nil, err
 		}

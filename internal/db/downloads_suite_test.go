@@ -74,6 +74,7 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download is paused and followed no more":         testDownloadPausedByBloom,
 		"download stays paused after an older look":       testLookFromBeforeThePause,
 		"download that somebody dealt with is not open":   testHandledIsNotOpen,
+		"download with a removal of a newer version":      testRemovalOfANewerVersion,
 		"download clients are asked while they have some": testFollowedClients,
 		"download client stays while it has to send":      testClientInUse,
 		"sends of each client for the alerts":             testClientSends,
@@ -104,6 +105,7 @@ func (s *downloadSuite) newDownload(t *testing.T, fingerprint string, at time.Ti
 		ID: mustID(t), ClientID: s.client.ID, ClientKind: s.client.Kind, Category: "tv", Mark: mark, CreatedAt: at,
 		Release: core.DownloadRelease{
 			SiteID: "site", SiteName: "Site Ä", Protocol: core.IndexerTorznab, Fingerprint: fingerprint, Name: "A.Release.2026", Size: 5 << 30, SealedRef: core.NewSecretText("\x00\xff\x07"),
+			Seeding: core.Seeding{Time: 48 * time.Hour, Percent: 150},
 		},
 	}
 }
@@ -1367,7 +1369,7 @@ func testRetryDownload(t *testing.T, s *downloadSuite) {
 	retry := func(before core.Download) (core.Download, error) {
 		t.Helper()
 		next := s.newDownload(t, before.Release.Fingerprint, at)
-		next.Replaces = before.ID
+		next.Replaces, next.Release.Seeding = before.ID, s.get(t, before.ID).Release.Seeding
 		return next, s.store.RetryDownload(t.Context(), next)
 	}
 	notSent, failed, runs, removed := s.create(t, "not sent"), s.create(t, "failed"), s.create(t, "runs"), s.create(t, "removed")
@@ -1390,6 +1392,9 @@ func testRetryDownload(t *testing.T, s *downloadSuite) {
 		old, stored := s.get(t, before.ID), s.get(t, next.ID)
 		if !old.HandledAt.Equal(at) || old.HandledHow != core.DownloadHandledByRetry || old.Retry() != "" || stored.Phase != core.DownloadWaiting || stored.Replaces != before.ID {
 			t.Errorf("%s: the old one %+v, the new one %+v", before.Release.Fingerprint, old, stored)
+		}
+		if stored.Release.Seeding != before.Release.Seeding || stored.Release.Seeding == (core.Seeding{}) {
+			t.Errorf("%s: the site asked for %+v, and the new one has %+v", before.Release.Fingerprint, before.Release.Seeding, stored.Release.Seeding)
 		}
 		second, err := retry(before)
 		if !errors.Is(err, core.ErrDownloadPhase) {

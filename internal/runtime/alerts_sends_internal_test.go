@@ -109,6 +109,10 @@ func (s *sendRig) Test(context.Context, string) (core.DownloadClientInfo, error)
 	return core.DownloadClientInfo{Version: "5"}, nil
 }
 
+func (*sendRig) PlanRemoval(context.Context, core.DownloadJobRef) (core.DownloadRemovalPlan, error) {
+	return core.DownloadRemovalPlan{}, nil
+}
+
 func (s *sendRig) Jobs(context.Context) (core.DownloadJobs, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -92,6 +92,9 @@ type DownloadJob struct {
 	Name     string
 	State    DownloadState
 	Category string
+	// QueuePaused says that it is paused only because the whole client is. It goes on together with
+	// the others.
+	QueuePaused bool
 	// ClientState is the word of the client, for the reader.
 	ClientState string
 	// Size and Left are in bytes. A client can round them. A queued job whose Left goes down

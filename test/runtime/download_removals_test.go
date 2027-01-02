@@ -67,13 +67,26 @@ func checkRemovedOnce(ctx context.Context, t *testing.T, s *downloadSite) {
 		{"sabnzbd", "queue delete", "/downloads/incomplete", false},
 		{"sabnzbd", "history delete", "/downloads/", true},
 		{"nzbget", "HistoryFinalDelete", "/downloads/", true},
+		{"qbittorrent", "delete", "/downloads/", false},
+		{"qbittorrent", "delete", "/downloads/", true},
 	} {
 		sent, id := s.atClient(ctx, t, one.kind, one.finished, 0)
 		others := len(s.downloadClients.Jobs(one.kind))
-		var plan struct{ Way, Folder string }
+		var plan struct {
+			Way, Folder string
+			Seeding     struct {
+				AskedMinutes int     `json:"asked_minutes"`
+				AskedRatio   float64 `json:"asked_ratio"`
+				Minutes      int
+				Ratio        float64
+			}
+		}
 		s.do(ctx, t, http.StatusOK, "removal-question", http.MethodGet, removal(sent), nil, &plan)
 		if plan.Way != "keep_files" || !strings.HasPrefix(plan.Folder, one.folder) {
 			t.Errorf("%s: the question says %+v", one.kind, plan)
+		}
+		if got, want := fmt.Sprint(plan.Seeding), map[bool]string{true: "{4320 1 1860 0.42}", false: "{0 0 0 0}"}[one.kind == "qbittorrent"]; got != want {
+			t.Errorf("%s: the site asks for, and the torrent has, %s, want %s", one.kind, got, want)
 		}
 		s.do(ctx, t, http.StatusUnprocessableEntity, "removal-without-a-way", http.MethodPost, removal(sent), object{}, nil)
 		s.do(ctx, t, http.StatusConflict, "removal-in-another-way", http.MethodPost, removal(sent), object{"way": "pause"}, nil)
@@ -111,14 +124,6 @@ func checkRemovedOnce(ctx context.Context, t *testing.T, s *downloadSite) {
 	})
 	s.later(ctx, t)
 	s.see(ctx, t, "somebody resumed it", sent, func(now download) bool { return now.HandledHow == "" && now.Job.State == "downloading" })
-	// Torrents come later.
-	torrent, _ := s.atClient(ctx, t, "qbittorrent", false, 1)
-	var plan struct{ Refusal string }
-	s.do(ctx, t, http.StatusOK, "removal-question-torrent", http.MethodGet, removal(torrent), nil, &plan)
-	if plan.Refusal != "unsupported" {
-		t.Errorf("qbittorrent: the question says %+v", plan)
-	}
-	s.do(ctx, t, http.StatusConflict, "removal-torrent", http.MethodPost, removal(torrent), object{"way": "keep_files"}, nil)
 }
 
 // turnOver moves the clock past the turn of a removal, and lets Bloom look again.
@@ -139,8 +144,8 @@ func (s *downloadSite) turnOver(ctx context.Context, t *testing.T, one download)
 func checkRemovalWithoutAnswer(ctx context.Context, t *testing.T, s *downloadSite) {
 	t.Helper()
 	keep := object{"way": "keep_files"}
-	for _, kind := range []string{"sabnzbd", "nzbget"} {
-		call := map[string]string{"sabnzbd": "history delete", "nzbget": "HistoryFinalDelete"}[kind]
+	for _, kind := range clientKinds {
+		call := map[string]string{"sabnzbd": "history delete", "nzbget": "HistoryFinalDelete", "qbittorrent": "delete"}[kind]
 		sent, id := s.atClient(ctx, t, kind, true, 1)
 		kill, started := s.killed(ctx, t)
 		s.downloadClients.BeforeList(kind, func() bool {

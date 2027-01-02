@@ -130,6 +130,7 @@ func addReleaseResult(ctx context.Context, q releaseQueries, searchID string, nu
 		Title: result.Title, Size: result.Size, PublishedAt: core.NormalizeTime(result.PublishedAt), Categories: string(categories),
 		Seeders: nullableInt(result.Seeders), Peers: nullableInt(result.Peers), Fingerprint: []byte(result.Fingerprint),
 		Sealed: []byte(result.Ref.Sealed.Reveal()), FoundAt: core.NormalizeTime(result.FoundAt),
+		SeedMinutes: int64(result.Seeding.Time / time.Minute), SeedPercent: int64(result.Seeding.Percent),
 	})
 }
 
@@ -197,12 +198,16 @@ func (s *releaseSearches) GetRelease(ctx context.Context, searchID string, numbe
 	return storedRelease(row)
 }
 
+func seedingOf(minutes, percent int64) core.Seeding {
+	return core.Seeding{Time: time.Duration(minutes) * time.Minute, Percent: int(percent)}
+}
+
 func storedRelease(row postgres.ReleaseResult) (core.StoredRelease, error) {
 	release := core.StoredRelease{
 		ID: core.ReleaseID(row.SearchID, int(row.Number)), SiteID: row.SiteID, SiteName: row.SiteName,
 		Protocol: core.IndexerProtocol(row.Protocol), Title: row.Title, Size: row.Size, FoundAt: core.NormalizeTime(row.FoundAt),
 		Fingerprint: string(row.Fingerprint), Ref: core.ReleaseRef{SiteID: row.SiteID, Sealed: core.NewSecretText(string(row.Sealed))},
-		Seeders: dailyLimit(row.Seeders), Peers: dailyLimit(row.Peers),
+		Seeders: dailyLimit(row.Seeders), Peers: dailyLimit(row.Peers), Seeding: seedingOf(row.SeedMinutes, row.SeedPercent),
 	}
 	if published := core.NormalizeTime(row.PublishedAt); published.Year() > 1 {
 		release.PublishedAt = published

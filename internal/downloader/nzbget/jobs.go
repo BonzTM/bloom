@@ -167,7 +167,7 @@ func (c *Client) job(one entry, paused bool) core.DownloadJob {
 		Left: size(one.RemainingSizeHi, one.RemainingSizeLo), Location: shown(one.location()), Archived: one.Kind == hidden,
 	}
 	if paused && job.State == core.DownloadQueued && one.Priority < forcePriority {
-		job.State = core.DownloadPaused
+		job.State, job.QueuePaused = core.DownloadPaused, true
 	}
 	if !one.inQueue && one.HistoryTime > 0 {
 		job.EndedAt = time.Unix(one.HistoryTime, 0).UTC()

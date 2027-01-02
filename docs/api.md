@@ -249,7 +249,8 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
 - `POST …/{id}/handled` says that somebody dealt with what a job left. It is for a job that ended, for a missing one, and
   for one whose client was removed. It changes nothing at the client.
 - `GET …/{id}/removal` asks the client what a removal would mean, and changes nothing. The answer has `way`, which is
-  `keep_files` or `pause`, or a `refusal`: `deletes_folder`, `busy`, or `unsupported`.
+  `keep_files` or `pause`, or a `refusal`: `deletes_folder` or `busy`. For
+  a torrent, `seeding` says what the site asked for and what the torrent has.
 - `POST …/{id}/removal` with this `way` does it. Bloom deletes no file. `409` with `download_removal_changed` means that
   another way is right now: ask again. When the answer of the client is lost, the download has a `removal` with the
   `state`, and later `removed_at` or the state `failed`.

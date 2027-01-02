@@ -9,7 +9,7 @@ import type {
   RemovalWay,
 } from "../api/download-schemas.js";
 import { useRemovalPlan } from "../hooks/downloads-queries.js";
-import { describeActionError, nameOf } from "./download-format.js";
+import { describeActionError, nameOf, seedingText } from "./download-format.js";
 
 // Asks the client what a removal would mean, and then the person. Nothing is deleted.
 export function RemoveQuestion({
@@ -90,10 +90,14 @@ function PlanText({
     return (
       <>
         <p>
-          The job leaves {client.name}, and what is still missing does not come.
-          Bloom deletes no file.
+          The {client.kind === "qbittorrent" ? "torrent" : "job"} leaves{" "}
+          {client.name}, and what is still missing does not come. Bloom deletes
+          no file.
         </p>
         <p className="download-look">{placeText(plan, program)}</p>
+        {client.kind === "qbittorrent" ? (
+          <SeedingText plan={plan} download={download} />
+        ) : null}
       </>
     );
   }
@@ -112,6 +116,31 @@ function PlanText({
     );
   }
   return <p className="download-look">{refusalText(plan, program, folder)}</p>;
+}
+
+// A private site can close the account of somebody who seeds too little.
+function SeedingText({
+  plan,
+  download,
+}: Readonly<{ plan: RemovalPlan; download: Download }>): ReactNode {
+  const site = download.release.site_name;
+  if (plan.seeding === undefined) {
+    return <p>It is not seeded any more after that.</p>;
+  }
+  const { facts, isShort } = seedingText(plan.seeding, site);
+  return (
+    <>
+      {isShort ? (
+        <p>
+          <span className="badge badge-warning">Not seeded enough yet</span>
+        </p>
+      ) : null}
+      <p className="download-look">
+        {facts} It is not seeded any more after the removal
+        {isShort ? `, so look at the rules of ${site} first.` : "."}
+      </p>
+    </>
+  );
 }
 
 function placeText({ folder, inside }: RemovalPlan, program: string): string {

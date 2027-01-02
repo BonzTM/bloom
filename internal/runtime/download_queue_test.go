@@ -274,7 +274,7 @@ func (h *queueHarness) send(t *testing.T, to *program, release string) core.Down
 	}
 	stored, _, err := h.store.CreateDownload(t.Context(), core.Download{
 		ID: newID(t), ClientID: h.idOf(t, to), ClientKind: to.kind, Category: "tv", Mark: mark, CreatedAt: h.clock.Now(),
-		Release: core.DownloadRelease{SiteID: "site", SiteName: "Site", Protocol: protocol, Fingerprint: release, Name: release, SealedRef: core.NewSecretText("sealed")},
+		Release: core.DownloadRelease{SiteID: "site", SiteName: "Site", Protocol: protocol, Fingerprint: release, Name: release, SealedRef: core.NewSecretText("sealed"), Seeding: core.Seeding{Percent: 110}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1142,6 +1142,7 @@ func TestDeskSendsWhatTheAccountFound(t *testing.T) {
 	release := core.FoundRelease{
 		AccountID: "one", SiteID: "site", SiteName: "Site", Protocol: core.IndexerNewznab, Title: "A.Release", Size: 7, Fingerprint: "print",
 		Wanted: core.WantedTitle{Kind: core.MediaKindSeries, TMDBID: 5, Name: "Zoë", Season: &season}, Ref: core.ReleaseRef{SiteID: "site", Sealed: core.NewSecretText("sealed")},
+		Seeding: core.Seeding{Time: 72 * time.Hour, Percent: 110},
 	}
 	again := release // A second search finds it with another ID.
 	desk, deskErr := queue.NewDesk(h.store, foundReleases{"first": release, "second": again}, h.clients, h.clock)
@@ -1166,7 +1167,7 @@ func TestDeskSendsWhatTheAccountFound(t *testing.T) {
 	}
 	h.account(t, "one")
 	first, created, sendErr := desk.Send(t.Context(), "one", "first", h.idOf(t, sabnzbd))
-	if sendErr != nil || !created || first.Release.Title.Name != "Zoë" || *first.Release.Title.Season != 2 || first.Release.Name != "A.Release" || first.AccountName != "one" {
+	if sendErr != nil || !created || first.Release.Title.Name != "Zoë" || *first.Release.Title.Season != 2 || first.Release.Name != "A.Release" || first.AccountName != "one" || first.Release.Seeding != release.Seeding {
 		t.Fatalf("Send = %+v, %t, %v", first, created, sendErr)
 	}
 	if second, more, err := desk.Send(t.Context(), "one", "second", h.idOf(t, sabnzbd)); err != nil || more || second.ID != first.ID {
@@ -1179,7 +1180,7 @@ func TestDeskSendsWhatTheAccountFound(t *testing.T) {
 	h.pass(t, 0)
 	sabnzbd.set(func(p *program) { p.answer = nil })
 	next, againErr := desk.SendAgain(t.Context(), "one", first.ID)
-	if againErr != nil || next.Replaces != first.ID || next.Mark == first.Mark || next.Release.Title.Name != "Zoë" {
+	if againErr != nil || next.Replaces != first.ID || next.Mark == first.Mark || next.Release.Title.Name != "Zoë" || next.Release.Seeding != release.Seeding {
 		t.Fatalf("SendAgain = %+v, %v", next, againErr)
 	}
 	h.pass(t, 0)
@@ -1204,6 +1205,7 @@ func TestDeskRetriesAFailedDownload(t *testing.T) {
 	desk, err := queue.NewDesk(h.store, foundReleases{"first": {
 		AccountID: "one", SiteID: "site", SiteName: "Site", Protocol: core.IndexerNewznab, Title: "A.Release", Size: 7, Fingerprint: "print",
 		Wanted: core.WantedTitle{Kind: core.MediaKindSeries, TMDBID: 5, Name: "Zoë", Season: &season}, Ref: core.ReleaseRef{SiteID: "site", Sealed: core.NewSecretText("sealed")},
+		Seeding: core.Seeding{Time: 72 * time.Hour, Percent: 110},
 	}}, h.clients, h.clock)
 	if err != nil {
 		t.Fatal(err)
@@ -1241,6 +1243,9 @@ func TestDeskRetriesAFailedDownload(t *testing.T) {
 	clicks.Wait()
 	if len(made) != 1 {
 		t.Fatalf("5 clicks made %d downloads", len(made))
+	}
+	if want := (core.Seeding{Time: 72 * time.Hour, Percent: 110}); made[0].Release.Seeding != want {
+		t.Errorf("the site asked for %+v, and the new one has %+v", want, made[0].Release.Seeding)
 	}
 	next := made[0]
 	if next.Replaces != first.ID || next.Mark == first.Mark || next.Release.Title.Name != "Zoë" || *next.Release.Title.Season != 2 || next.Release.Name != "A.Release" || next.AccountName != "two" {

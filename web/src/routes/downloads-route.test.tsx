@@ -282,7 +282,7 @@ const atUsenet = (number: number, more: Partial<Download> = {}): Download =>
 it("removes a job and keeps its files, after a question that says where", async () => {
   const user = userEvent.setup();
   signIn();
-  setMockDownloads([atUsenet(1), mockDownload(2, { phase: "following" })]);
+  setMockDownloads([atUsenet(1)]);
   setMockRemovalPlan({
     way: "keep_files",
     size: 1_500_000_000,
@@ -292,7 +292,6 @@ it("removes a job and keeps its files, after a question that says where", async 
   const button = await screen.findByRole("button", {
     name: "Remove… Release.1",
   });
-  expect(within(await rowOf(/^Release\.2/u)).queryByRole("button")).toBeNull();
   await user.click(button);
   const question = screen.getByRole("dialog", {
     name: "Remove this download?",
@@ -328,6 +327,45 @@ it("removes a job and keeps its files, after a question that says where", async 
   expect(
     await screen.findByText("Release.1 is handled. You find it under Ended."),
   ).toBeVisible();
+});
+
+it.each([
+  [
+    { asked_minutes: 4_320, asked_ratio: 1, minutes: 1_860, ratio: 0.42 },
+    "Site asks for 72h of seeding and a ratio of 1. This torrent has 31h and a ratio of 0.42. It is not seeded any more after the removal, so look at the rules of Site first.",
+  ],
+  [
+    { asked_minutes: 2_880, minutes: 2_880, ratio: 0.1 },
+    "Site asks for 48h of seeding. This torrent has 48h and a ratio of 0.1. It is not seeded any more after the removal.",
+  ],
+  [
+    { asked_ratio: 1.1, minutes: 9_000, ratio: 1.09 },
+    "Site asks for a ratio of 1.1. This torrent has 150h and a ratio of 1.09. It is not seeded any more after the removal, so look at the rules of Site first.",
+  ],
+  [undefined, "It is not seeded any more after that."],
+])("says what the site wants seeded: %j", async (seeding, text) => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([
+    mockDownload(1, { phase: "following", job: job({ state: "finished" }) }),
+  ]);
+  setMockRemovalPlan({ way: "keep_files", folder: "/data/one", seeding });
+  renderApp("/downloads?view=ended");
+  await user.click(
+    await screen.findByRole("button", { name: "Remove… Release.1" }),
+  );
+  const question = screen.getByRole("dialog");
+  expect(await within(question).findByText(text)).toBeVisible();
+  expect(question).toHaveTextContent("The torrent leaves Alpha");
+  expect(within(question).queryAllByText("Not seeded enough yet")).toHaveLength(
+    text.includes("look at the rules") ? 1 : 0,
+  );
+  await user.click(
+    within(question).getByRole("button", {
+      name: "Remove the job, keep its files",
+    }),
+  );
+  expect(await screen.findByText(/Bloom removed Release\.1/u)).toBeVisible();
 });
 
 it("pauses what the client would delete with its folder", async () => {
@@ -449,6 +487,30 @@ it("says why the client gave no answer to the question, and what changed after i
     "The job has changed since the question, so nothing was done.",
   );
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("opens the list after a step back from a version that can do more", async () => {
+  signIn();
+  setMockDownloads([
+    atUsenet(1, { removal: { way: "delete_files", state: "unclear" } }),
+    atUsenet(2, {
+      job: job({ state: "finished", location: "/data/two" }),
+      removed_at: "2027-01-02T12:00:00Z",
+      handled_at: "2027-01-02T12:00:00Z",
+      handled_how: "files_deleted",
+    }),
+    atUsenet(3),
+  ]);
+  const first = renderApp("/downloads");
+  expect(await rowOf(/^Release\.1/u)).toHaveTextContent(
+    "Alpha gave no clear answer to something that this version of Bloom does not know.",
+  );
+  expect(await rowOf(/^Release\.3/u)).toBeVisible();
+  first.unmount();
+  renderApp("/downloads?view=ended");
+  const row = await rowOf(/^Release\.2/u);
+  expect(row).toHaveTextContent("Bloom removed it at Alpha");
+  expect(row).not.toHaveTextContent("still there");
 });
 
 it("says how a removal without an answer stands, and offers it again", async () => {

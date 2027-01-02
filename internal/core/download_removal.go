@@ -34,8 +34,6 @@ const (
 	DownloadRemovalDeletesFolder DownloadRemovalRefusal = "deletes_folder"
 	// DownloadRemovalBusy is a job that the client checks, unpacks, or moves now.
 	DownloadRemovalBusy DownloadRemovalRefusal = "busy"
-	// DownloadRemovalUnsupported is a kind of client whose jobs Bloom cannot remove.
-	DownloadRemovalUnsupported DownloadRemovalRefusal = "unsupported"
 )
 
 // DownloadRemovalPlan is what a person has to know before they decide. Either Way or Refusal is
@@ -48,6 +46,8 @@ type DownloadRemovalPlan struct {
 	Folder string
 	// Inside says that the files are in a folder with the name of the job inside of Folder.
 	Inside bool
+	// Asked is the seeding that the site asks for, and Seeded what the torrent has.
+	Asked, Seeded Seeding
 }
 
 // DownloadRemovalPlanner is a client that says what the removal of a job would mean. It reads

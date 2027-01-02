@@ -65,13 +65,10 @@ func (r *Remover) plan(ctx context.Context, id string) (core.Download, Client, c
 	if err != nil {
 		return download, nil, plan, err
 	}
-	planner, ok := client.(core.DownloadRemovalPlanner)
-	if !ok {
-		return download, client, core.DownloadRemovalPlan{Refusal: core.DownloadRemovalUnsupported}, nil
-	}
 	limited, cancel := context.WithTimeout(ctx, planLimit)
 	defer cancel()
-	plan, err = planner.PlanRemoval(limited, download.JobRef())
+	plan, err = client.PlanRemoval(limited, download.JobRef())
+	plan.Asked = download.Release.Seeding
 	return download, client, plan, err
 }
 

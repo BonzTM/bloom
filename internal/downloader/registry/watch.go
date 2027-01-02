@@ -18,6 +18,7 @@ const connectionPageSize = 100
 type Client interface {
 	core.DownloadClientReader
 	core.DownloadClientWriter
+	core.DownloadRemovalPlanner
 	// HoldsSecret reports whether a text has the credential in it.
 	HoldsSecret(text string) bool
 }

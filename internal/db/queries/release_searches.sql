@@ -28,16 +28,17 @@ WHERE search_id = sqlc.arg(search_id) AND position = sqlc.arg(position) AND stat
 -- name: AddReleaseResult :exec
 INSERT INTO release_results (
     search_id, number, site_id, site_name, protocol, title, size, published_at, categories,
-    seeders, peers, fingerprint, sealed, found_at
+    seeders, peers, fingerprint, sealed, found_at, seed_minutes, seed_percent
 ) VALUES (
     sqlc.arg(search_id), sqlc.arg(number), sqlc.arg(site_id), sqlc.arg(site_name), sqlc.arg(protocol),
     sqlc.arg(title), sqlc.arg(size), sqlc.arg(published_at), sqlc.arg(categories),
-    sqlc.narg(seeders), sqlc.narg(peers), sqlc.arg(fingerprint), sqlc.arg(sealed), sqlc.arg(found_at)
+    sqlc.narg(seeders), sqlc.narg(peers), sqlc.arg(fingerprint), sqlc.arg(sealed), sqlc.arg(found_at),
+    sqlc.arg(seed_minutes), sqlc.arg(seed_percent)
 );
 
 -- name: ListReleaseResults :many
 SELECT search_id, number, site_id, site_name, protocol, title, size, published_at, categories,
-       seeders, peers, fingerprint, sealed, found_at
+       seeders, peers, fingerprint, sealed, found_at, seed_minutes, seed_percent
 FROM release_results
 WHERE search_id = sqlc.arg(search_id)
   AND (published_at < sqlc.arg(published_at) OR (published_at = sqlc.arg(published_at) AND number > sqlc.arg(number)))
@@ -46,7 +47,7 @@ LIMIT sqlc.arg(page_size);
 
 -- name: GetReleaseResult :one
 SELECT search_id, number, site_id, site_name, protocol, title, size, published_at, categories,
-       seeders, peers, fingerprint, sealed, found_at
+       seeders, peers, fingerprint, sealed, found_at, seed_minutes, seed_percent
 FROM release_results WHERE search_id = sqlc.arg(search_id) AND number = sqlc.arg(number);
 
 -- name: ForgetReleaseResults :exec

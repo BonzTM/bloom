@@ -21,6 +21,12 @@ func TestDownloadRemoval(t *testing.T) {
 		t.Errorf("the question = %d %s, want %s", response.Code, response.Body, want)
 	}
 	assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/DownloadRemovalPlan")
+	h.downloads.plan.Asked, h.downloads.plan.Seeded = core.Seeding{Time: 72 * time.Hour, Percent: 110}, core.Seeding{Time: 31*time.Hour + 59*time.Second, Percent: 42}
+	response = h.sendJSON(t, http.MethodGet, downloadPath+"/removal", "", cookie)
+	if want := `"seeding":{"asked_minutes":4320,"asked_ratio":1.1,"minutes":1860,"ratio":0.42}`; !strings.Contains(response.Body.String(), want) {
+		t.Errorf("the question = %s, want %s", response.Body, want)
+	}
+	assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/DownloadRemovalPlan")
 	for reason, test := range map[string]struct {
 		way     string
 		unclear bool

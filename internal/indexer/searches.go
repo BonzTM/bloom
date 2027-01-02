@@ -218,7 +218,7 @@ func (s *Searches) releases(answer SiteAnswer) ([]core.StoredRelease, error) {
 			SiteID: site.ID, SiteName: site.Name, Protocol: site.Protocol, Title: release.Title, Size: release.Size,
 			PublishedAt: release.PublishedAt, FoundAt: now, Fingerprint: s.fingerprint(site.ID, name),
 			Ref:        core.ReleaseRef{SiteID: site.ID, Sealed: sealed},
-			Categories: release.Categories, Seeders: release.Seeders, Peers: release.Peers,
+			Categories: release.Categories, Seeders: release.Seeders, Peers: release.Peers, Seeding: release.Seeding,
 		})
 	}
 	return stored, nil

@@ -1,3 +1,4 @@
+import { formatDuration } from "../../../components/charts/chart-data.js";
 import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
 import { ApiError } from "../../../lib/api/errors.js";
 import {
@@ -9,7 +10,13 @@ import {
   siteReasonText,
   sizeText,
 } from "../../indexers/components/release-format.js";
-import type { Download, DownloadView } from "../api/download-schemas.js";
+import type {
+  Download,
+  DownloadView,
+  RemovalPlan,
+} from "../api/download-schemas.js";
+
+type Seeding = NonNullable<RemovalPlan["seeding"]>;
 
 // The view in which the page lists it. ListDownloads on the server has the same rule.
 export function viewOf(download: Download): DownloadView {
@@ -65,7 +72,6 @@ export function canBeRemoved(download: Download): boolean {
   return (
     phase === "following" &&
     !client.removed &&
-    client.kind !== "qbittorrent" &&
     download.missing_since === undefined &&
     download.removed_at === undefined &&
     download.handled_how !== "paused" &&
@@ -73,9 +79,27 @@ export function canBeRemoved(download: Download): boolean {
   );
 }
 
+// What the site asks for, and what the torrent has, when the two differ for the reader.
+export function seedingText(
+  { asked_minutes: time = 0, asked_ratio: ratio = 0, ...has }: Seeding,
+  site: string,
+): Readonly<{ facts: string; isShort: boolean }> {
+  const asks = [
+    ...(time > 0 ? [`${formatDuration(time * 60)} of seeding`] : []),
+    ...(ratio > 0 ? [`a ratio of ${String(ratio)}`] : []),
+  ].join(" and ");
+  return {
+    facts: `${site} asks for ${asks}. This torrent has ${formatDuration(has.minutes * 60)} and a ratio of ${String(has.ratio)}.`,
+    isShort: has.minutes < time || has.ratio < ratio,
+  };
+}
+
 // Where a removal stands whose answer did not come.
 export function removalText({ removal, client }: Download): string | undefined {
   const pause = removal?.way === "pause";
+  if (removal !== undefined && !pause && removal.way !== "keep_files") {
+    return `${client.name} gave no clear answer to something that this version of Bloom does not know. Look at the job there.`;
+  }
   switch (removal?.state) {
     case "running":
       return `Bloom asked ${client.name} to ${pause ? "pause" : "remove"} it, and has no answer yet.`;
@@ -86,6 +110,12 @@ export function removalText({ removal, client }: Download): string | undefined {
     case undefined:
       return undefined;
   }
+}
+
+// Whether its files are where the client put them. A newer version can have done something else with
+// them, and its words for that begin with "files_".
+export function knowsItsFiles({ handled_how: how }: Download): boolean {
+  return how?.startsWith("files_") !== true;
 }
 
 // Whether the client has the job no more, although it was not done.
@@ -173,7 +203,7 @@ const NO_RETRY: Readonly<
   release_gone: (_, site) =>
     `${site} does not have this file for Bloom any more. Search for the release again.`,
   still_at_client: (client) =>
-    `The torrent is still at ${client}, which takes no torrent twice. Start it again there, or remove it there. Then you can retry it here.`,
+    `The torrent is still at ${client}, which takes no torrent twice. Start it again there, or remove it with Remove…. Then you can retry it.`,
 };
 
 // Why a failed or missing download cannot be sent once more. The server has the rule. The page
@@ -202,7 +232,11 @@ export function progressText({
 }
 
 // What a person needs of a job that ended: where its files are, or why it failed.
-export function endText({ job }: Download): string | undefined {
+export function endText(download: Download): string | undefined {
+  const { job } = download;
+  if (!knowsItsFiles(download)) {
+    return undefined;
+  }
   if (job?.state === "finished") {
     return job.location === undefined ? undefined : `In ${job.location}`;
   }

@@ -500,3 +500,15 @@ func TestSD3CasesAndRemovedPartsInXML(t *testing.T) {
 		t.Errorf("%v\n%swant\n%s", err, lines(answer), want)
 	}
 }
+
+// DL-12: a definition can say how long its site wants a torrent seeded.
+func TestResultHasTheWishForSeeding(t *testing.T) {
+	t.Parallel()
+	reader := &answerReader{definition: &Definition{}}
+	result, skip := reader.build(map[string]string{
+		"Result.title": "A Film", "Result.download": "https://tracker.test/dl/7", "Result.minimumseedtime": "172800", "Result.minimumratio": "1.0",
+	}, nil)
+	if want := (core.Seeding{Time: 48 * time.Hour, Percent: 100}); skip != "" || result.Seeding != want {
+		t.Errorf("the wish is %+v (%s), want %+v", result, skip, want)
+	}
+}

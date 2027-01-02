@@ -436,6 +436,9 @@ contracts) gets an entry here.
   only when the client is ready. This needs the new permission `downloads.manage`, and sending also
   `releases.search`. Migration 00065 gives it to the `owner` role only. Migration 00063 adds the downloads.
   Each send, second send, and end is in the security log as `download.send`, `.send_again`, or `.give_up`.
+- **Remove…** under **Downloads** also takes a torrent out of qBittorrent and keeps its files. When the site asked for a
+  seeding time or a ratio, the question says so, and what the torrent has. The answer of `GET …/removal` has it as
+  `seeding`. Migration 00074 adds the wish of the site to the results and the downloads.
 - **Remove…** under **Downloads** takes a job out of SABnzbd or NZBGet and keeps its files. NZBGet would delete what it
   has of an unfinished job, so Bloom offers to pause that one, and leaves a failed one alone
   ([guide](docs/download-clients.md#follow-the-downloads)). `GET` and `POST`

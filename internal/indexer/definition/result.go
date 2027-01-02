@@ -32,6 +32,7 @@ func (a *answerReader) build(values map[string]string, categories []string) (*Re
 		Title: value("title"), Details: value("details"), Download: value("download"), Magnet: value("magnet"), InfoHash: value("infohash"),
 		Categories: a.commonCategories(categories, value("categorydesc")),
 		Seeders:    parseCount(value("seeders")), Peers: parseCount(value("peers")),
+		Seeding: core.SeedingWish(value("minimumseedtime"), value("minimumratio")),
 	}
 	if result.Title == "" {
 		return nil, core.IndexerSkipTitle

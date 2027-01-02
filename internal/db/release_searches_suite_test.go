@@ -81,7 +81,7 @@ func releaseOf(search core.ReleaseSearch, position, index int, title string, pub
 		ID: core.ReleaseID(search.ID, core.ReleaseNumber(position, index)), SiteID: site.SiteID, SiteName: site.SiteName,
 		Protocol: core.IndexerTorznab, Title: title, Size: 5 << 32, PublishedAt: published, FoundAt: siteStart,
 		Fingerprint: "print", Ref: core.ReleaseRef{SiteID: site.SiteID, Sealed: core.NewSecretText("\x00\x01\xff")},
-		Categories: []int{5000, 5040}, Seeders: &seeders,
+		Categories: []int{5000, 5040}, Seeders: &seeders, Seeding: core.Seeding{Time: 72 * time.Hour, Percent: 110},
 	}
 }
 

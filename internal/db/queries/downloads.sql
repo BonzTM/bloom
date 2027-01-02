@@ -6,6 +6,7 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
        d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       d.seed_minutes, d.seed_percent,
        CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
             OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
@@ -22,6 +23,7 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
        d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       d.seed_minutes, d.seed_percent,
        CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
             OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
@@ -67,13 +69,14 @@ WHERE client_id = sqlc.arg(client_id);
 INSERT INTO downloads (
     id, account_id, client_id, client_kind, client_name, category, site_id, site_name, protocol,
     fingerprint, release_name, size, title, sealed_ref, mark, replaces, phase, next_try_at,
-    claim_until, restores_seen, created_at, updated_at
+    claim_until, restores_seen, created_at, updated_at, seed_minutes, seed_percent
 ) VALUES (
     sqlc.arg(id), sqlc.narg(account_id), sqlc.arg(client_id), sqlc.arg(client_kind), sqlc.arg(client_name),
     sqlc.arg(category), sqlc.arg(site_id), sqlc.arg(site_name), sqlc.arg(protocol), sqlc.arg(fingerprint),
     sqlc.arg(release_name), sqlc.arg(size), sqlc.arg(title), sqlc.narg(sealed_ref), sqlc.arg(mark),
     sqlc.arg(replaces), 'waiting', sqlc.arg(created_at), sqlc.arg(created_at),
-    (SELECT COUNT(*) FROM restores), sqlc.arg(created_at), sqlc.arg(created_at)
+    (SELECT COUNT(*) FROM restores), sqlc.arg(created_at), sqlc.arg(created_at),
+    sqlc.arg(seed_minutes), sqlc.arg(seed_percent)
 );
 
 -- name: GiveUpDownload :execrows
@@ -247,6 +250,7 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
        d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       d.seed_minutes, d.seed_percent,
        CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
             OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id

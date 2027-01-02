@@ -274,6 +274,7 @@ func parseItem(
 	release := core.IndexerRelease{
 		Title: title, ID: core.NewSecretText(firstText(found.ID, found.attribute("guid"))), Link: core.NewSecretText(link),
 		Size: size, Categories: found.categories(), Seeders: found.count("seeders"), Peers: found.count("peers"),
+		Seeding: core.SeedingWish(found.attribute("minimumseedtime"), found.attribute("minimumratio")),
 	}
 	if published, err := mail.ParseDate(strings.TrimSpace(found.Published)); err == nil {
 		release.PublishedAt = published.UTC()

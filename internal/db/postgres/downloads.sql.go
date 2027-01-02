@@ -187,13 +187,14 @@ const createDownload = `-- name: CreateDownload :exec
 INSERT INTO downloads (
     id, account_id, client_id, client_kind, client_name, category, site_id, site_name, protocol,
     fingerprint, release_name, size, title, sealed_ref, mark, replaces, phase, next_try_at,
-    claim_until, restores_seen, created_at, updated_at
+    claim_until, restores_seen, created_at, updated_at, seed_minutes, seed_percent
 ) VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8, $9, $10,
     $11, $12, $13, $14, $15,
     $16, 'waiting', $17, $17,
-    (SELECT COUNT(*) FROM restores), $17, $17
+    (SELECT COUNT(*) FROM restores), $17, $17,
+    $18, $19
 )
 `
 
@@ -215,6 +216,8 @@ type CreateDownloadParams struct {
 	Mark        string
 	Replaces    string
 	CreatedAt   time.Time
+	SeedMinutes int64
+	SeedPercent int64
 }
 
 func (q *Queries) CreateDownload(ctx context.Context, arg CreateDownloadParams) error {
@@ -236,6 +239,8 @@ func (q *Queries) CreateDownload(ctx context.Context, arg CreateDownloadParams) 
 		arg.Mark,
 		arg.Replaces,
 		arg.CreatedAt,
+		arg.SeedMinutes,
+		arg.SeedPercent,
 	)
 	return err
 }
@@ -477,6 +482,7 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
        d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       d.seed_minutes, d.seed_percent,
        CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
             OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
@@ -529,6 +535,8 @@ type GetDownloadRow struct {
 	RemovalAt           sql.NullTime
 	RemovalUntil        sql.NullTime
 	RemovalHow          string
+	SeedMinutes         int64
+	SeedPercent         int64
 	IsBlocked           int32
 }
 
@@ -580,6 +588,8 @@ func (q *Queries) GetDownload(ctx context.Context, id string) (GetDownloadRow, e
 		&i.RemovalAt,
 		&i.RemovalUntil,
 		&i.RemovalHow,
+		&i.SeedMinutes,
+		&i.SeedPercent,
 		&i.IsBlocked,
 	)
 	return i, err
@@ -593,6 +603,7 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
        d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       d.seed_minutes, d.seed_percent,
        CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
             OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
@@ -650,6 +661,8 @@ type GetDownloadByMarkRow struct {
 	RemovalAt           sql.NullTime
 	RemovalUntil        sql.NullTime
 	RemovalHow          string
+	SeedMinutes         int64
+	SeedPercent         int64
 	IsBlocked           int32
 }
 
@@ -701,6 +714,8 @@ func (q *Queries) GetDownloadByMark(ctx context.Context, arg GetDownloadByMarkPa
 		&i.RemovalAt,
 		&i.RemovalUntil,
 		&i.RemovalHow,
+		&i.SeedMinutes,
+		&i.SeedPercent,
 		&i.IsBlocked,
 	)
 	return i, err
@@ -813,6 +828,7 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
        d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
        d.ended_at, d.handled_at, d.handled_how, d.removed_at, d.removal_at, d.removal_until, d.removal_how,
+       d.seed_minutes, d.seed_percent,
        CAST(CASE WHEN EXISTS (SELECT 1 FROM blocked_releases AS b WHERE b.fingerprint = d.fingerprint
             OR (b.hash_one <> '' AND b.hash_one = d.hash_one) OR (b.hash_two <> '' AND b.hash_two = d.hash_two)) THEN 1 ELSE 0 END AS INTEGER) AS is_blocked
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
@@ -885,6 +901,8 @@ type ListDownloadsRow struct {
 	RemovalAt           sql.NullTime
 	RemovalUntil        sql.NullTime
 	RemovalHow          string
+	SeedMinutes         int64
+	SeedPercent         int64
 	IsBlocked           int32
 }
 
@@ -950,6 +968,8 @@ func (q *Queries) ListDownloads(ctx context.Context, arg ListDownloadsParams) ([
 			&i.RemovalAt,
 			&i.RemovalUntil,
 			&i.RemovalHow,
+			&i.SeedMinutes,
+			&i.SeedPercent,
 			&i.IsBlocked,
 		); err != nil {
 			return nil, err

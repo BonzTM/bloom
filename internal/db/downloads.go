@@ -151,7 +151,8 @@ func sqliteDownloadRow(row sqlite.GetDownloadRow) (postgres.GetDownloadRow, erro
 		IdleMs: row.IdleMs, ByteAt: postgresNullableTime(byteAt), AbsentSince: postgresNullableTime(absent), IsMissing: row.IsMissing != 0, StalledAfterMinutes: row.StalledAfterMinutes,
 		EndedAt: postgresNullableTime(ended), HandledAt: postgresNullableTime(handled), HandledHow: row.HandledHow,
 		RemovedAt: postgresNullableTime(removed), RemovalAt: postgresNullableTime(removal), RemovalUntil: postgresNullableTime(until), RemovalHow: row.RemovalHow,
-		IsBlocked: int32(row.IsBlocked), //nolint:gosec // 0 or 1.
+		IsBlocked:   int32(row.IsBlocked), //nolint:gosec // 0 or 1.
+		SeedMinutes: row.SeedMinutes, SeedPercent: row.SeedPercent,
 	}, errors.Join(removedErr, removalErr, untilErr, endedErr, handledErr, byteErr, absentErr, nextErr, createdErr, updatedErr, intentErr, lookedErr)
 }
 
@@ -162,6 +163,7 @@ func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
 		Release: core.DownloadRelease{
 			SiteID: row.SiteID, SiteName: row.SiteName, Protocol: core.IndexerProtocol(row.Protocol), Fingerprint: row.Fingerprint,
 			Name: row.ReleaseName, Size: row.Size, SealedRef: core.NewSecretText(string(row.SealedRef)),
+			Seeding: seedingOf(row.SeedMinutes, row.SeedPercent),
 		},
 		Mark: core.DownloadMark(row.Mark), Replaces: row.Replaces, Phase: core.DownloadPhase(row.Phase), Reason: row.Reason,
 		Tries: int(row.Tries), NextTryAt: core.NormalizeTime(row.NextTryAt), Hashes: core.TorrentHashes{One: row.HashOne, Two: row.HashTwo},
@@ -264,12 +266,14 @@ func (s *downloads) insert(ctx context.Context, download core.Download) error {
 			ID: download.ID, AccountID: nullableText(download.AccountID), ClientID: download.ClientID, ClientKind: string(client.Kind), ClientName: client.Name,
 			Category: download.Category, SiteID: release.SiteID, SiteName: release.SiteName, Protocol: string(release.Protocol), Fingerprint: release.Fingerprint,
 			ReleaseName: release.Name, Size: release.Size, Title: string(title), SealedRef: []byte(release.SealedRef.Reveal()), Mark: string(download.Mark), Replaces: download.Replaces, CreatedAt: at,
+			SeedMinutes: int64(release.Seeding.Time / time.Minute), SeedPercent: int64(release.Seeding.Percent),
 		})
 	}
 	return s.sqlite.CreateDownload(ctx, sqlite.CreateDownloadParams{
 		ID: download.ID, AccountID: nullableText(download.AccountID), ClientID: download.ClientID, ClientKind: string(client.Kind), ClientName: client.Name,
 		Category: download.Category, SiteID: release.SiteID, SiteName: release.SiteName, Protocol: string(release.Protocol), Fingerprint: release.Fingerprint,
 		ReleaseName: release.Name, Size: release.Size, Title: string(title), SealedRef: []byte(release.SealedRef.Reveal()), Mark: string(download.Mark), Replaces: download.Replaces, CreatedAt: formatSQLiteTime(at),
+		SeedMinutes: int64(release.Seeding.Time / time.Minute), SeedPercent: int64(release.Seeding.Percent),
 	})
 }
 

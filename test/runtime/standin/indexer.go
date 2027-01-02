@@ -141,13 +141,14 @@ const ManyReleases = 90
 // many lists releases whose files the site has itself.
 func many(r *http.Request, kind string) string {
 	var items strings.Builder
-	folder := "nzb"
+	folder, wish := "nzb", ""
 	if kind == "application/x-bittorrent" {
 		folder = "torrent"
+		wish = `<torznab:attr name="minimumseedtime" value="259200"/><torznab:attr name="minimumratio" value="1"/>` // 72 hours.
 	}
 	for number := 1; number <= ManyReleases; number++ {
 		link := fmt.Sprintf("http://%s/file/%s/%d?apikey=%s", r.Host, folder, number, IndexerKey)
-		fmt.Fprintf(&items, `<item><title>Release %[1]d</title><guid>%[1]d</guid><link>%[2]s</link><enclosure url="%[2]s" length="1000" type="%[3]s"/></item>`, number, link, kind)
+		fmt.Fprintf(&items, `<item><title>Release %[1]d</title><guid>%[1]d</guid><link>%[2]s</link><enclosure url="%[2]s" length="1000" type="%[3]s"/>%[4]s</item>`, number, link, kind, wish)
 	}
 	return items.String()
 }
