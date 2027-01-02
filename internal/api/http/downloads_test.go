@@ -58,6 +58,10 @@ func (f *fakeDownloads) SendAgain(_ context.Context, accountID, id string) (core
 	return f.answer("again " + accountID + " " + id)
 }
 
+func (f *fakeDownloads) Retry(_ context.Context, accountID, id string) (core.Download, error) {
+	return f.answer("retry " + accountID + " " + id)
+}
+
 func (f *fakeDownloads) GiveUp(_ context.Context, id string) (core.Download, error) {
 	return f.answer("give up " + id)
 }
@@ -105,6 +109,7 @@ func TestDownloadRoutes(t *testing.T) {
 		{http.MethodPost, downloadsRoute, sendBody, "Download", "send", false, http.StatusCreated},
 		{http.MethodPost, downloadsRoute, sendBody, "Download", "send", true, http.StatusOK},
 		{http.MethodPost, downloadPath + "/send-again", "", "Download", "send_again", false, http.StatusCreated},
+		{http.MethodPost, downloadPath + "/retry", "", "Download", "retry", false, http.StatusCreated},
 		{http.MethodPost, downloadPath + "/give-up", "", "Download", "give_up", false, http.StatusOK},
 		{http.MethodPost, downloadPath + "/handled", "", "Download", "handled", false, http.StatusOK},
 		{http.MethodGet, downloadPath, "", "Download", "", false, http.StatusOK},
@@ -201,11 +206,12 @@ func TestDownloadRefusals(t *testing.T) {
 		"a torrent for SABnzbd":      {queue.ErrOtherProtocol, 422, `"field":"client_id","code":"other_protocol"`},
 		"another one is open":        {fmt.Errorf("replace: %w", core.ErrDownloadOpen), 409, `"code":"download_open"`},
 		"another phase":              {fmt.Errorf("replace: %w", core.ErrDownloadPhase), 409, `"code":"download_in_other_phase"`},
+		"no way to the file":         {fmt.Errorf("retry: %w", core.ErrDownloadRetry), 409, `"code":"download_cannot_be_retried"`},
 		"another kind of client now": {core.ErrDownloadClientChanged, 409, `"code":"download_client_changed"`},
 	} {
 		h.downloads.err = test.err
 		h.audit.reset()
-		for _, call := range [][2]string{{downloadsRoute, sendBody}, {downloadPath + "/send-again", ""}, {downloadPath + "/give-up", ""}, {downloadPath + "/handled", ""}} {
+		for _, call := range [][2]string{{downloadsRoute, sendBody}, {downloadPath + "/send-again", ""}, {downloadPath + "/retry", ""}, {downloadPath + "/give-up", ""}, {downloadPath + "/handled", ""}} {
 			response := h.sendJSON(t, http.MethodPost, call[0], call[1], cookie)
 			if response.Code != test.status || !strings.Contains(response.Body.String(), test.want) {
 				t.Errorf("%s: %s = %d %s, want %d %s", name, call[0], response.Code, response.Body, test.status, test.want)
@@ -214,7 +220,7 @@ func TestDownloadRefusals(t *testing.T) {
 		}
 		// An operator reads in the security log what the person got as an answer.
 		events := h.audit.snapshot()
-		if len(events) != 4 || events[0].Result != telemetry.AuditFailure || events[0].Resource != "download:unresolved" || !strings.HasSuffix(test.want, `"code":"`+events[0].Reason+`"`) {
+		if len(events) != 5 || events[0].Result != telemetry.AuditFailure || events[0].Resource != "download:unresolved" || !strings.HasSuffix(test.want, `"code":"`+events[0].Reason+`"`) {
 			t.Errorf("%s: the security log has %+v", name, events)
 		}
 	}
@@ -237,7 +243,7 @@ func TestDownloadRefusals(t *testing.T) {
 // DL-15: sending needs both permissions, and everything else the one for downloads.
 func TestDownloadsNeedTheirPermissions(t *testing.T) {
 	h, cookie := newDownloadClientHarness(t)
-	sends := [][2]string{{downloadsRoute, sendBody}, {downloadPath + "/send-again", ""}}
+	sends := [][2]string{{downloadsRoute, sendBody}, {downloadPath + "/send-again", ""}, {downloadPath + "/retry", ""}}
 	others := [][3]string{
 		{http.MethodGet, downloadsRoute, ""},
 		{http.MethodGet, downloadPath, ""},

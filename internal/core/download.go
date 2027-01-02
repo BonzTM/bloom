@@ -11,6 +11,8 @@ var (
 	ErrDownloadClientInUse = errors.New("the download client has open downloads")
 	// ErrDownloadPhase reports an action that the phase of a download does not allow now.
 	ErrDownloadPhase = errors.New("the download is in another phase")
+	// ErrDownloadRetry reports a failed download that cannot be sent again. Retry says why.
+	ErrDownloadRetry = errors.New("the download cannot be sent again")
 	// ErrDownloadOpen reports an open download of the same release at the same client.
 	ErrDownloadOpen = errors.New("another download of the release is open at this client")
 )
@@ -116,7 +118,7 @@ type Download struct {
 	Category   string
 	Release    DownloadRelease
 	Mark       DownloadMark
-	// Replaces is the download that somebody gave up to send this one.
+	// Replaces is the download that somebody ended to send this one.
 	Replaces string
 
 	Phase DownloadPhase
@@ -322,6 +324,10 @@ type DownloadWriter interface {
 	// ReplaceDownload gives up an uncertain one and stores its successor, both or none. It
 	// returns ErrDownloadOpen when another download of the release is open.
 	ReplaceDownload(ctx context.Context, next Download) error
+	// RetryDownload ends a failed or missing one and stores its successor, both or none. It
+	// returns ErrDownloadPhase when that one is neither any more, ErrDownloadRetry when a retry
+	// cannot work, and ErrDownloadOpen when another download of the release is open.
+	RetryDownload(ctx context.Context, next Download) error
 	// GiveUpDownload ends one that waits, is uncertain, or failed.
 	GiveUpDownload(ctx context.Context, id string, at time.Time) error
 	// HandleDownload notes that somebody dealt with a job that ended or is missing, or whose

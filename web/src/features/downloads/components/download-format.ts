@@ -152,6 +152,29 @@ export function nameOf({ title, release }: Download): string {
       });
 }
 
+const NO_RETRY: Readonly<
+  Record<string, (client: string, site: string) => string>
+> = {
+  client_removed: (client) =>
+    `${client} was removed from Bloom. To send the release again, search for it.`,
+  release_gone: (_, site) =>
+    `${site} does not have this file for Bloom any more. Search for the release again.`,
+  still_at_client: (client) =>
+    `The torrent is still at ${client}, which takes no torrent twice. Start it again there, or remove it there. Then you can retry it here.`,
+};
+
+// Why a failed or missing download cannot be sent once more. The server has the rule.
+export function noRetryText({
+  retry,
+  client,
+  release,
+}: Download): string | undefined {
+  return retry === undefined || retry === "possible"
+    ? undefined
+    : (NO_RETRY[retry]?.(client.name, release.site_name) ??
+        "Bloom cannot send it again. Search for the release.");
+}
+
 // How much is missing, while it says something.
 export function progressText({
   job,
@@ -275,6 +298,8 @@ export function describeActionError(
         return `The job has changed since the question, so nothing was done. Choose Remove again to see what ${client.name} can do now.`;
       case "download_client_check_failed":
         return `Nothing was removed. ${describeClientError(error) ?? ""}`.trim();
+      case "download_cannot_be_retried":
+        return "Bloom cannot send it again, so nothing was done. The list says why.";
       case "download_open":
         return `Another download of this release runs at ${client.name}, so nothing was sent.`;
       case "download_client_changed":

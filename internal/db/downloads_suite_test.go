@@ -55,6 +55,7 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download that waited in a backup":                testRestoredDownload,
 		"download is given up and sent again":             testGiveUpDownload,
 		"download is not sent again beside an open one":   testReplaceBesideAnOpenOne,
+		"download that failed is retried once":            testRetryDownload,
 		"download is looked for after Give up":            testLooksAfterGiveUp,
 		"downloads go on when the clock was set back":     testClockSetBack,
 		"download follows its job from each phase":        testDownloadJobSeen,
@@ -1344,4 +1345,61 @@ func testClientSends(t *testing.T, s *downloadSuite) {
 	after = back
 	end(core.DownloadNotAccepted, core.DownloadClientRejected)
 	want("the clock is right again", 2, first)
+}
+
+// testRetryDownload ends each kind of failed download in the step that stores its successor.
+func testRetryDownload(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	at := siteStart.Add(time.Hour)
+	retry := func(before core.Download) (core.Download, error) {
+		t.Helper()
+		next := s.newDownload(t, before.Release.Fingerprint, at)
+		next.Replaces = before.ID
+		return next, s.store.RetryDownload(t.Context(), next)
+	}
+	notSent, failed, runs := s.create(t, "not sent"), s.create(t, "failed"), s.create(t, "runs")
+	intent := s.send(t, notSent.ID, 0)
+	if err := s.store.EndDownloadSend(t.Context(), intent, core.DownloadOutcome{Phase: core.DownloadNotAccepted, Reason: "rejected", NextTryAt: siteStart, At: siteStart}); err != nil {
+		t.Fatal(err)
+	}
+	s.saw(t, failed, 0, core.DownloadFailed)
+	s.saw(t, runs, 0, core.DownloadDownloading)
+	if _, err := s.pool.ExecContext(t.Context(), "UPDATE downloads SET client_kind = 'sabnzbd'"); err != nil { // A failed torrent has to be removed first.
+		t.Fatal(err)
+	}
+	for _, before := range []core.Download{notSent, failed} {
+		next, err := retry(before)
+		if err != nil {
+			t.Fatalf("%s: %v", before.Release.Fingerprint, err)
+		}
+		old, stored := s.get(t, before.ID), s.get(t, next.ID)
+		if !old.HandledAt.Equal(at) || old.HandledHow != core.DownloadHandledByRetry || old.Retry() != "" || stored.Phase != core.DownloadWaiting || stored.Replaces != before.ID {
+			t.Errorf("%s: the old one %+v, the new one %+v", before.Release.Fingerprint, old, stored)
+		}
+		second, err := retry(before)
+		if !errors.Is(err, core.ErrDownloadPhase) {
+			t.Errorf("%s, the second click: %v", before.Release.Fingerprint, err)
+		}
+		if _, err := s.store.GetDownload(t.Context(), second.ID); !errors.Is(err, core.ErrNotFound) {
+			t.Errorf("the second click stored one: %v", err)
+		}
+	}
+	if _, err := retry(runs); !errors.Is(err, core.ErrDownloadPhase) {
+		t.Errorf("one that runs: %v", err)
+	}
+	// Somebody starts the old job again at the client. It fails again, while the retry waits.
+	s.saw(t, failed, 2*time.Hour, core.DownloadDownloading)
+	s.saw(t, failed, 3*time.Hour, core.DownloadFailed)
+	if _, err := retry(failed); !errors.Is(err, core.ErrDownloadOpen) {
+		t.Errorf("beside the open retry: %v", err)
+	}
+	if got := s.get(t, failed.ID); !got.HandledAt.IsZero() {
+		t.Error("a refused retry ended the old one")
+	}
+	if _, err := s.pool.ExecContext(t.Context(), "UPDATE downloads SET sealed_ref = NULL WHERE id = '"+failed.ID+"'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := retry(failed); !errors.Is(err, core.ErrDownloadRetry) {
+		t.Errorf("without a way to the file: %v", err)
+	}
 }

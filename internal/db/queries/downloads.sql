@@ -77,6 +77,11 @@ UPDATE downloads SET phase = 'given_up', sealed_ref = NULL, updated_at = sqlc.ar
 WHERE id = sqlc.arg(id) AND (phase = 'uncertain'
     OR (CAST(sqlc.arg(uncertain_only) AS INTEGER) = 0 AND phase IN ('waiting', 'failed')));
 
+-- The same for one that was not sent, when its successor is stored.
+-- name: EndRetriedDownload :execrows
+UPDATE downloads SET phase = 'given_up', sealed_ref = NULL, updated_at = sqlc.arg(at), handled_at = sqlc.narg(handled_at), handled_how = sqlc.arg(handled_how)
+WHERE id = sqlc.arg(id) AND phase = 'failed';
+
 -- A turn that ends after unreal_at is longer than any turn: the clock was set back.
 -- name: SettleInterruptedDownloads :execrows
 UPDATE downloads SET phase = 'uncertain', reason = sqlc.arg(reason), updated_at = sqlc.arg(settled_at)

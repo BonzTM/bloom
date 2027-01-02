@@ -229,6 +229,10 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
 - `POST …/{id}/send-again` is for an `uncertain` one. WARNING: when the client has the first job all the same, this
   makes a second one.
 - `POST …/{id}/give-up` ends one that waits, is uncertain, or failed. It changes nothing at the client.
+- `POST …/{id}/retry` sends the release of a failed or missing one once more, for the same title, and ends the old one.
+  `retry` of a download says before that whether it can work: `possible`, or `client_removed`, `release_gone`, or
+  `still_at_client` for a failed torrent that qBittorrent still has. In these cases the answer is `409` with
+  `download_cannot_be_retried`. It needs `releases.search` too.
 - `409` with `download_in_other_phase` means that the phase does not allow the action now. `409` with
   `download_open` means that another download of the release runs at this client.
 - `POST …/{id}/handled` says that somebody dealt with what a job left. It is for a job that ended, for a missing one, and

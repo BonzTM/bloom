@@ -394,6 +394,32 @@ func (q *Queries) EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams
 	return result.RowsAffected()
 }
 
+const endRetriedDownload = `-- name: EndRetriedDownload :execrows
+UPDATE downloads SET phase = 'given_up', sealed_ref = NULL, updated_at = $1, handled_at = $2, handled_how = $3
+WHERE id = $4 AND phase = 'failed'
+`
+
+type EndRetriedDownloadParams struct {
+	At         time.Time
+	HandledAt  sql.NullTime
+	HandledHow string
+	ID         string
+}
+
+// The same for one that was not sent, when its successor is stored.
+func (q *Queries) EndRetriedDownload(ctx context.Context, arg EndRetriedDownloadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, endRetriedDownload,
+		arg.At,
+		arg.HandledAt,
+		arg.HandledHow,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const followedDownloadClients = `-- name: FollowedDownloadClients :many
 SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed') AND NOT d.is_missing AND d.removed_at IS NULL AND d.handled_at IS NULL)) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
 FROM downloads AS d JOIN download_clients AS c ON c.id = d.client_id

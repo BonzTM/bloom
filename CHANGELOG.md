@@ -484,6 +484,9 @@ contracts) gets an entry here.
 - Alerts for indexers. A channel with **Alerts** turned on hears when no indexer has given a good
   answer for 30 minutes, and when one has failed for 24 hours while another one works. Turning an
   indexer or the module off ends its alert without a message.
+- **Retry** on the page **Downloads** sends the release of a failed or missing download once more, with the same
+  title, and the row says why when that cannot work. In the API, this is `POST /api/v1/downloaders/downloads/{id}/retry`
+  with the new code `download_cannot_be_retried`, and a download has the new fields `retry` and `handled_how`.
 - **Find releases** searches all sites from a page, and from the page of a movie, a series, a season,
   or an episode. It shows what each site found or why it did not answer. See
   [Find releases](docs/indexers.md#find-releases). Accounts with `releases.search` can read the names of

@@ -106,13 +106,21 @@ count. Bloom only shows it: look in the client whether it still has a source. qB
 Bloom that it is paused as a whole, so its downloads can show as stalled then.
 
 **Missing** means that the client has not had the job for 5 minutes, although it was not done. Somebody can have removed
-it there. You can send the release again. When the first job comes back, there are two. A finished or failed
+it there. **Retry** sends the release again. When the first job comes back, there are two. A finished or failed
 download stays what it is, and says **Not at** the client **any more**.
 
 **Handled** says that you dealt with what a job left: you moved its files, or you do not want them. It is there for a
 job that finished, failed, is missing, or needs attention, and for one whose client you removed. It changes nothing at the
 client, and the download stays under **Ended** with its folder. You can then send the same release again. When somebody starts the job again at the client within a
 day, Bloom follows it again. Moving its files in qBittorrent does not count as that. Without **Handled**, a finished download comes back to **Needs you** after 14 days.
+
+**Retry** sends the release of a download that failed or is missing once more, to the same client. It is a new download with
+the same title, and the old one goes to **Ended**. It fetches the file again, so it also counts for a daily limit of the site.
+You need `releases.search` too. The row says why when Bloom cannot do it: the client was removed, the site does not have the
+file any more, or a failed torrent is still in qBittorrent, which takes no torrent twice. Remove that one there first.
+
+SABnzbd has settings for duplicates. They do not stop a retry of a failed job. A release that SABnzbd **finished** before can be
+refused, paused, or failed there when you send it again, and Bloom shows which.
 
 **Remove…** takes a job out of SABnzbd or NZBGet, and keeps its files. Bloom first asks the client, and then says
 where the files are and what it can do. It deletes no file.

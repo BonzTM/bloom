@@ -693,3 +693,78 @@ it("reads soon while something moves, and less often otherwise", () => {
   ).toBe(10_000);
   expect(nextRead(list([running], [running]))).toBe(30_000);
 });
+
+it("retries what failed, and says what came of it", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([
+    mockDownload(1, { phase: "failed", reason: "rejected", retry: "possible" }),
+    mockDownload(2, {
+      phase: "following",
+      job: job({ state: "failed", failure: "Duplicate NZB" }),
+      retry: "possible",
+    }),
+  ]);
+  renderApp("/downloads?view=attention");
+  expect(await rowOf(/^Release\.2/u)).toHaveTextContent("Duplicate NZB");
+  for (const name of ["Release.1", "Release.2"]) {
+    await user.click(
+      await screen.findByRole("button", { name: `Retry ${name}` }),
+    );
+    expect(
+      await screen.findByText(`Bloom sends ${name} again. See Running.`),
+    ).toBeVisible();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: `Retry ${name}` }),
+      ).toBeNull();
+    });
+  }
+  expect(mockDownloadsActed()).toEqual(["retry Release.1", "retry Release.2"]);
+  await user.click(screen.getByRole("link", { name: "Ended" }));
+  expect(await rowOf(/^Release\.1/u)).toHaveTextContent("Sent again just now");
+  expect(await rowOf(/^Release\.2/u)).toHaveTextContent("Sent again just now");
+  await user.click(screen.getByRole("link", { name: "Running" }));
+  expect(await rowOf(/^Release\.2/u)).toHaveTextContent("Waiting");
+});
+
+it.each([
+  ["client_removed", "Alpha was removed from Bloom."],
+  ["release_gone", "Site does not have this file for Bloom any more."],
+  ["still_at_client", "The torrent is still at Alpha"],
+  ["of_a_later_version", "Bloom cannot send it again."],
+])("says why there is no retry: %s", async (retry, text) => {
+  signIn();
+  setMockDownloads([mockDownload(1, { phase: "failed", retry })]);
+  renderApp("/downloads?view=attention");
+  expect(await rowOf(/^Release\.1/u)).toHaveTextContent(text);
+  expect(screen.queryByRole("button", { name: /^Retry/u })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Give up Release.1" }),
+  ).toBeVisible();
+});
+
+it("says who may retry, and what happened when the other click was first", async () => {
+  const user = userEvent.setup();
+  signIn();
+  setMockDownloads([mockDownload(1, { phase: "failed", retry: "possible" })]);
+  const { queryClient } = renderApp("/downloads?view=attention");
+  const retry = await screen.findByRole("button", { name: "Retry Release.1" });
+  server.use(
+    http.post(`${LIST}/:id/retry`, () =>
+      indexerRefusal(409, "download_in_other_phase"),
+    ),
+  );
+  await user.click(retry);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This download has changed in the meantime",
+  );
+  setMockPermissions(["downloads.manage"]);
+  void queryClient.invalidateQueries();
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: /^Retry/u })).toBeNull();
+  });
+  expect(await rowOf(/^Release\.1/u)).toHaveTextContent(
+    "To send it again, you need the permission to search for releases.",
+  );
+});
