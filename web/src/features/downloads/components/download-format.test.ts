@@ -20,6 +20,14 @@ it("needs a person for what stalls or is missing, but not when it was done", () 
   expect(viewOf({ ...at("downloading", true), missing_since })).toBe("ended");
 });
 
+it("needs a person for what is left behind, until it is handled", () => {
+  const handled_at = "2027-01-02T12:00:00Z";
+  expect(viewOf({ ...at("finished"), leftover: true })).toBe("attention");
+  for (const state of ["finished", "failed", "needs_attention"] as const) {
+    expect(viewOf({ ...at(state), handled_at })).toBe("ended");
+  }
+});
+
 // The same table as testDownloadViews of the server.
 it.each([
   ["waiting", "running"],

@@ -179,6 +179,14 @@ export function createDownloadHandlers({ jsonApi, denial }: DownloadsMock) {
       ),
     ),
     http.post(
+      `${path}/:id/handled`,
+      jsonApi(
+        act("handle", ["following"], (old) => [
+          { ...old, handled_at: new Date().toISOString(), leftover: undefined },
+        ]),
+      ),
+    ),
+    http.post(
       `${path}/:id/send-again`,
       jsonApi(
         act("send again", ["uncertain"], (old) => [

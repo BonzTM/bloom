@@ -225,6 +225,47 @@ it("gives up one that waits, says so once, and keeps the keyboard in the list", 
   expect(mockDownloadsActed()).toEqual(["give up Release.1"]);
 });
 
+it("handles what ended, without a question, and says where it is", async () => {
+  const user = userEvent.setup();
+  signIn();
+  const following = (number: number, more: Partial<Download>) =>
+    mockDownload(number, { phase: "following", job: job(), ...more });
+  const done = job({ state: "finished", left: 0, location: "/data/one" });
+  setMockDownloads([
+    following(1, {
+      job: done,
+      leftover: true,
+      ended_at: "2026-12-01T12:00:00Z",
+    }),
+    following(2, { job: job({ state: "failed" }) }),
+    following(3, { missing_since: "2027-01-02T11:00:00Z" }),
+    following(4, { stalled: true, idle_seconds: 3_600 }),
+  ]);
+  renderApp("/downloads?view=attention");
+  const first = await rowOf(/^Release\.1/u);
+  expect(first).toHaveTextContent(/Finished.*and nobody handled it\./u);
+  expect(within(await rowOf(/^Release\.4/u)).queryByRole("button")).toBeNull();
+  for (const number of [1, 2, 3]) {
+    const name = `Release.${String(number)}`;
+    await user.click(screen.getByRole("button", { name: `Handled ${name}` }));
+    expect(
+      await screen.findByText(`${name} is handled. You find it under Ended.`),
+    ).toHaveAttribute("role", "status");
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("rowheader", { name: new RegExp(`^${name}`, "u") }),
+      ).toBeNull();
+    });
+    expect(screen.getByRole("heading", { name: "Needs you" })).toHaveFocus();
+  }
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(screen.getByRole("link", { name: "Ended" }));
+  const row = await rowOf(/^Release\.1/u);
+  expect(row).toHaveTextContent("In /data/one");
+  expect(row).toHaveTextContent("Handled just now");
+  expect(within(row).queryByRole("button")).toBeNull();
+});
+
 it("asks before it sends an uncertain one again, and says where to look", async () => {
   const user = userEvent.setup();
   signIn();

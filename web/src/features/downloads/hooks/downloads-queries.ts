@@ -73,7 +73,7 @@ export function useDownloads(
 }
 
 export type DownloadAction = Readonly<{
-  kind: "give-up" | "send-again";
+  kind: "give-up" | "send-again" | "handled";
   download: Download;
 }>;
 
@@ -84,8 +84,16 @@ export function useDownloadAction(accountId: string) {
   const news = useModuleNews(accountId);
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ kind, download }: DownloadAction) =>
-      kind === "give-up" ? api.giveUp(download.id) : api.sendAgain(download.id),
+    mutationFn: ({ kind, download: { id } }: DownloadAction) => {
+      switch (kind) {
+        case "give-up":
+          return api.giveUp(id);
+        case "send-again":
+          return api.sendAgain(id);
+        case "handled":
+          return api.handled(id);
+      }
+    },
     networkMode: "always", // As useChange explains.
     onError: news,
     onSettled: () =>

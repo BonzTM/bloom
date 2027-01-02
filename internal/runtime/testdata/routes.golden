@@ -45,6 +45,7 @@ GET /api/v1/downloaders/downloads access=permission permission=downloads.manage 
 POST /api/v1/downloaders/downloads access=permission permission=downloads.manage also=releases.search any=[] authRequired
 GET /api/v1/downloaders/downloads/{id} access=permission permission=downloads.manage also= any=[] authRequired
 POST /api/v1/downloaders/downloads/{id}/give-up access=permission permission=downloads.manage also= any=[] authRequired
+POST /api/v1/downloaders/downloads/{id}/handled access=permission permission=downloads.manage also= any=[] authRequired
 POST /api/v1/downloaders/downloads/{id}/send-again access=permission permission=downloads.manage also=releases.search any=[] authRequired
 GET /api/v1/downloaders/targets access=permission permission=downloads.manage also= any=[] authRequired
 GET /api/v1/exports/activity access=permission permission=stats.read.all also= any=[] authRequired streaming

@@ -321,6 +321,10 @@ func switchedOn(before, after records.Snapshot) []string {
 				if name == "download_clients" && column == "stalled_after_minutes" && text(row[column]) == "60" {
 					continue // The usual time. It only says when a download is shown as stalled.
 				}
+				if name == "downloads" && column == "ended_at" && slices.Contains([]string{"finished", "failed", "needs_attention"}, text(row["job_state"])) &&
+					!isLater(table.Rows[key], records.Row{"looked_at": row[column]}, "looked_at") {
+					continue // The end that was known before. The 14 days must not begin with the upgrade.
+				}
 				if value := text(row[column]); !slices.Contains([]string{"", "0", "false", "NULL"}, value) {
 					found = append(found, name+"."+column+" ["+key+"] = "+value)
 				}

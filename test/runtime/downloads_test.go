@@ -43,6 +43,7 @@ var downloadChecks = []struct {
 	{"client-away", checkSendsWhileAway},
 	{"module-off", checkDownloadsModuleOff},
 	{"stalled-and-missing", checkStalledAndMissing},
+	{"left-and-handled", checkLeftAndHandled},
 	{"never-sent-twice", checkNothingSentTwice},
 }
 
@@ -683,6 +684,48 @@ func checkStalledAndMissing(ctx context.Context, t *testing.T, s *downloadSite) 
 		}
 		s.later(ctx, t)
 		see(kind+" has it again", silent.ID, func(now download) bool { return now.MissingSince == nil })
+	}
+}
+
+// checkLeftAndHandled is DL-13 for each client: what finished 14 days ago needs somebody, until
+// they say that they dealt with it.
+func checkLeftAndHandled(ctx context.Context, t *testing.T, s *downloadSite) {
+	t.Helper()
+	isIn := func(when, view, id string) {
+		t.Helper()
+		for _, one := range []string{"attention", "running", "ended"} {
+			var page struct{ Items []download }
+			s.do(ctx, t, http.StatusOK, "view", http.MethodGet, downloadsPath+"?page_size=100&view="+one, nil, &page)
+			if found := slices.ContainsFunc(page.Items, func(item download) bool { return item.ID == id }); found != (one == view) {
+				t.Errorf("%s: it is in %s: %t, want it in %s", when, one, found, view)
+			}
+		}
+	}
+	for _, kind := range clientKinds {
+		sent := s.send(ctx, t, kind, 1)
+		s.until(ctx, t, kind+" has it", sent.ID, "following")
+		s.do(ctx, t, http.StatusConflict, "handled-early", http.MethodPost, downloadsPath+"/"+sent.ID+"/handled", nil, nil)
+		s.downloadClients.Change(func(job *standin.ClientJob) bool { job.Finished = true; return true })
+		s.later(ctx, t)
+		s.wait(ctx, t, shortPass, kind+" finished it", func(ctx context.Context) error {
+			var now download
+			err := s.api.Expect(ctx, http.StatusOK, "download", http.MethodGet, downloadsPath+"/"+sent.ID, nil, &now)
+			if err == nil && now.Job.State != "finished" {
+				err = fmt.Errorf("it is %+v", now)
+			}
+			return err
+		})
+		isIn(kind+", finished now", "ended", sent.ID)
+		longAgo := time.Now().UTC().Add(-14*24*time.Hour - time.Second).Format("2006-01-02T15:04:05.000000Z")
+		if _, err := records.Exec(ctx, s.database.Driver, s.database.DSN, "UPDATE downloads SET ended_at = '"+longAgo+"' WHERE id = '"+sent.ID+"'"); err != nil {
+			t.Fatal(err)
+		}
+		isIn(kind+", finished 14 days ago", "attention", sent.ID)
+		for range 2 {
+			s.do(ctx, t, http.StatusOK, "handled", http.MethodPost, downloadsPath+"/"+sent.ID+"/handled", nil, nil)
+		}
+		isIn(kind+", handled", "ended", sent.ID)
+		s.assertJobs(t, "handled", kind, sent.Release.Name, 1)
 	}
 }
 

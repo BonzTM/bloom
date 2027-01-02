@@ -284,6 +284,9 @@ function doneText({ kind, download }: DownloadAction): string {
   if (kind === "send-again") {
     return `Bloom sends ${name} again. See Running.`;
   }
+  if (kind === "handled") {
+    return `${name} is handled. You find it under Ended.`;
+  }
   // It can have been sent between the last read and the click.
   return download.phase === "waiting"
     ? `Gave up ${name}. If ${download.client.name} got it at this moment, Bloom follows it again.`

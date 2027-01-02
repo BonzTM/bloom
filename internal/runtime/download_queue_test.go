@@ -661,6 +661,82 @@ func TestQueueNoticesWhatStalls(t *testing.T) {
 	}
 }
 
+// DL-13: 20 downloads finish, fail, go missing, or are taken out of the history. After 30 days,
+// each is still there with its folder, until somebody says Handled.
+func TestQueueLosesNoDownload(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t)
+	client := h.client(t, "SABnzbd", core.DownloadClientSABnzbd)
+	desk, deskErr := queue.NewDesk(h.store, foundReleases{}, h.clients, h.clock)
+	if deskErr != nil {
+		t.Fatal(deskErr)
+	}
+	sent := make([]core.Download, 20)
+	for index := range sent {
+		sent[index] = h.send(t, client, strconv.Itoa(index))
+	}
+	for range 3 {
+		h.pass(t, 10*time.Second)
+	}
+	kindOf := func(mark core.DownloadMark) int {
+		return slices.IndexFunc(sent, func(one core.Download) bool { return one.Mark == mark }) % 4
+	}
+	client.set(func(p *program) {
+		for index := range p.jobs {
+			job := &p.jobs[index]
+			job.ID, job.Location = "job "+strconv.Itoa(index), "/data/"+string(job.Mark)
+			job.State = []core.DownloadState{core.DownloadFinished, core.DownloadFailed, core.DownloadDownloading, core.DownloadFinished}[kindOf(job.Mark)]
+		}
+	})
+	h.pass(t, 10*time.Second)
+	client.set(func(p *program) { // Somebody removes half of them at the client.
+		p.jobs = slices.DeleteFunc(p.jobs, func(job core.DownloadJob) bool { return kindOf(job.Mark) >= 2 })
+	})
+	count := func(view core.DownloadView) int {
+		t.Helper()
+		found, err := desk.List(t.Context(), core.DownloadFilter{View: view, PageSize: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(found)
+	}
+	inViews := func(when string, attention, running, ended int) {
+		t.Helper()
+		got := [3]int{count(core.DownloadViewAttention), count(core.DownloadViewRunning), count(core.DownloadViewEnded)}
+		if got != [3]int{attention, running, ended} {
+			t.Errorf("%s: need somebody, run, ended = %v, want %d, %d, %d", when, got, attention, running, ended)
+		}
+	}
+	for range 40 {
+		h.pass(t, 10*time.Second)
+	}
+	inViews("after some minutes", 10, 0, 10)
+	for range 30 {
+		h.pass(t, 24*time.Hour)
+	}
+	inViews("after 30 days", 20, 0, 0)
+	for index, one := range sent {
+		got := h.assert(t, "after 30 days", one, core.DownloadFollowing, "")
+		if got.Look.Location != "/data/"+string(one.Mark) || got.Missing != (index%4 >= 2) {
+			t.Errorf("%d: it is in %q, and missing: %t", index, got.Look.Location, got.Missing)
+		}
+		if _, err := desk.Handle(t.Context(), one.ID); err != nil {
+			t.Errorf("%d: %v", index, err)
+		}
+		if index == 7 {
+			inViews("8 are handled", 12, 0, 8)
+		}
+	}
+	inViews("all are handled", 0, 0, 20)
+	// Nothing is left to look for, one day later.
+	h.pass(t, 25*time.Hour)
+	asked := client.asked
+	h.pass(t, time.Hour)
+	if client.asked != asked {
+		t.Error("Bloom still asks about downloads that are handled")
+	}
+}
+
 // A job can leave its client while nobody looks. Only whole lists tell that it is missing, and
 // it is found again when it comes back.
 func TestQueueMissesAJobThatIsGone(t *testing.T) {

@@ -341,7 +341,7 @@ func (q *Queries) EndDownloadTurn(ctx context.Context, arg EndDownloadTurnParams
 const followedDownloadClients = `-- name: FollowedDownloadClients :many
 SELECT c.id, CAST(MAX(CASE WHEN (d.phase IN ('waiting', 'sending', 'uncertain') OR (d.phase = 'following' AND d.job_state NOT IN ('finished', 'failed') AND NOT d.is_missing)) THEN 1 ELSE 0 END) AS INTEGER) AS has_open
 FROM downloads AS d JOIN download_clients AS c ON c.id = d.client_id
-WHERE d.phase IN ('sending', 'uncertain', 'following')
+WHERE d.phase IN ('sending', 'uncertain') OR (d.phase = 'following' AND (d.handled_at IS NULL OR d.handled_at > $1))
    OR (d.phase = 'given_up' AND d.updated_at > $1
        AND (d.intent_at IS NOT NULL OR d.restores_seen < (SELECT COUNT(*) FROM restores)))
 GROUP BY c.id
@@ -355,7 +355,7 @@ type FollowedDownloadClientsRow struct {
 
 // A job can exist after an intent, and after a restore also without one. After Give up, somebody
 // who waits for it has some time to see it.
-func (q *Queries) FollowedDownloadClients(ctx context.Context, givenUpAfter time.Time) ([]FollowedDownloadClientsRow, error) {
+func (q *Queries) FollowedDownloadClients(ctx context.Context, givenUpAfter sql.NullTime) ([]FollowedDownloadClientsRow, error) {
 	rows, err := q.db.QueryContext(ctx, followedDownloadClients, givenUpAfter)
 	if err != nil {
 		return nil, err
@@ -384,7 +384,8 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
-       d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes
+       d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
+       d.ended_at, d.handled_at
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.id = $1
@@ -428,6 +429,8 @@ type GetDownloadRow struct {
 	AbsentSince         sql.NullTime
 	IsMissing           bool
 	StalledAfterMinutes int64
+	EndedAt             sql.NullTime
+	HandledAt           sql.NullTime
 }
 
 func (q *Queries) GetDownload(ctx context.Context, id string) (GetDownloadRow, error) {
@@ -471,6 +474,8 @@ func (q *Queries) GetDownload(ctx context.Context, id string) (GetDownloadRow, e
 		&i.AbsentSince,
 		&i.IsMissing,
 		&i.StalledAfterMinutes,
+		&i.EndedAt,
+		&i.HandledAt,
 	)
 	return i, err
 }
@@ -481,7 +486,8 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
-       d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes
+       d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
+       d.ended_at, d.handled_at
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE d.client_id = $1 AND d.mark = $2
@@ -530,6 +536,8 @@ type GetDownloadByMarkRow struct {
 	AbsentSince         sql.NullTime
 	IsMissing           bool
 	StalledAfterMinutes int64
+	EndedAt             sql.NullTime
+	HandledAt           sql.NullTime
 }
 
 func (q *Queries) GetDownloadByMark(ctx context.Context, arg GetDownloadByMarkParams) (GetDownloadByMarkRow, error) {
@@ -573,6 +581,8 @@ func (q *Queries) GetDownloadByMark(ctx context.Context, arg GetDownloadByMarkPa
 		&i.AbsentSince,
 		&i.IsMissing,
 		&i.StalledAfterMinutes,
+		&i.EndedAt,
+		&i.HandledAt,
 	)
 	return i, err
 }
@@ -591,6 +601,29 @@ type GiveUpDownloadParams struct {
 
 func (q *Queries) GiveUpDownload(ctx context.Context, arg GiveUpDownloadParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, giveUpDownload, arg.GivenUpAt, arg.ID, arg.UncertainOnly)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const handleDownload = `-- name: HandleDownload :execrows
+UPDATE downloads SET handled_at = $1, handled_how = $2
+WHERE downloads.id = $3 AND phase = 'following' AND handled_at IS NULL
+  AND (job_state IN ('finished', 'failed', 'needs_attention') OR is_missing
+       OR NOT EXISTS (SELECT 1 FROM download_clients AS c WHERE c.id = downloads.client_id))
+`
+
+type HandleDownloadParams struct {
+	HandledAt  sql.NullTime
+	HandledHow string
+	ID         string
+}
+
+// The client is done with the job, or has it no more, or is gone itself. updated_at stays: it is
+// the time of the last answer, and this is none.
+func (q *Queries) HandleDownload(ctx context.Context, arg HandleDownloadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, handleDownload, arg.HandledAt, arg.HandledHow, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -649,26 +682,29 @@ SELECT d.id, d.account_id, COALESCE(a.username, '') AS account_name, d.client_id
        d.site_name, d.protocol, d.fingerprint, d.release_name, d.size, d.title, d.sealed_ref, d.mark,
        d.replaces, d.phase, d.reason, d.tries, d.next_try_at, d.intent_at, d.hash_one, d.hash_two,
        d.job_id, d.job_state, d.look, d.looked_at, d.look_number, d.created_at, d.updated_at,
-       d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes
+       d.idle_ms, d.byte_at, d.absent_since, d.is_missing, COALESCE(c.stalled_after_minutes, 60) AS stalled_after_minutes,
+       d.ended_at, d.handled_at
 FROM downloads AS d LEFT JOIN download_clients AS c ON c.id = d.client_id
      LEFT JOIN accounts AS a ON a.id = d.account_id
 WHERE (CAST($1 AS TEXT) = '' OR d.phase = CAST($1 AS TEXT))
   AND (CAST($2 AS TEXT) = '' OR CAST($2 AS TEXT) = CASE
-       WHEN d.phase = 'given_up' OR (d.phase = 'following' AND (d.job_state = 'finished' OR c.id IS NULL)) THEN 'ended'
-       WHEN d.phase IN ('uncertain', 'failed') OR (d.phase = 'following' AND (d.job_state IN ('needs_attention', 'failed') OR d.is_missing
+       WHEN d.phase = 'given_up' OR (d.phase = 'following' AND (c.id IS NULL OR d.handled_at IS NOT NULL
+            OR (d.job_state = 'finished' AND (d.ended_at IS NULL OR d.ended_at > $3)))) THEN 'ended'
+       WHEN d.phase IN ('uncertain', 'failed') OR (d.phase = 'following' AND (d.job_state IN ('finished', 'needs_attention', 'failed') OR d.is_missing
             OR (d.job_state = 'downloading' AND d.idle_ms >= c.stalled_after_minutes * 60000))) THEN 'attention'
        ELSE 'running' END)
-  AND (CAST($3 AS TEXT) = ''
-       OR d.created_at < (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST($3 AS TEXT))
-       OR (d.created_at = (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST($3 AS TEXT))
-           AND d.id < CAST($3 AS TEXT)))
+  AND (CAST($4 AS TEXT) = ''
+       OR d.created_at < (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST($4 AS TEXT))
+       OR (d.created_at = (SELECT p.created_at FROM downloads AS p WHERE p.id = CAST($4 AS TEXT))
+           AND d.id < CAST($4 AS TEXT)))
 ORDER BY d.created_at DESC, d.id DESC
-LIMIT $4
+LIMIT $5
 `
 
 type ListDownloadsParams struct {
 	Phase    string
 	View     string
+	LeftFrom sql.NullTime
 	AfterID  string
 	PageSize int32
 }
@@ -711,14 +747,17 @@ type ListDownloadsRow struct {
 	AbsentSince         sql.NullTime
 	IsMissing           bool
 	StalledAfterMinutes int64
+	EndedAt             sql.NullTime
+	HandledAt           sql.NullTime
 }
 
 // A view is what the person has to do next, as core.DownloadView says. A job whose client was
-// removed never changes again.
+// removed never changes again. One that finished at left_from or before is left behind.
 func (q *Queries) ListDownloads(ctx context.Context, arg ListDownloadsParams) ([]ListDownloadsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDownloads,
 		arg.Phase,
 		arg.View,
+		arg.LeftFrom,
 		arg.AfterID,
 		arg.PageSize,
 	)
@@ -767,6 +806,8 @@ func (q *Queries) ListDownloads(ctx context.Context, arg ListDownloadsParams) ([
 			&i.AbsentSince,
 			&i.IsMissing,
 			&i.StalledAfterMinutes,
+			&i.EndedAt,
+			&i.HandledAt,
 		); err != nil {
 			return nil, err
 		}
@@ -866,8 +907,10 @@ UPDATE downloads
 SET phase = 'following', reason = '', job_id = $1, job_state = $2, look = $3,
     looked_at = $4, look_number = $5,
     idle_ms = $6, byte_at = $7, absent_since = NULL, is_missing = FALSE,
-    sealed_ref = CASE WHEN CAST($8 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
-WHERE client_id = $9 AND mark = $10 AND look_number = $11
+    ended_at = $8, handled_at = CASE WHEN CAST($9 AS INTEGER) = 1 THEN NULL ELSE handled_at END,
+    handled_how = CASE WHEN CAST($9 AS INTEGER) = 1 THEN '' ELSE handled_how END,
+    sealed_ref = CASE WHEN CAST($10 AS INTEGER) = 1 THEN sealed_ref ELSE NULL END
+WHERE client_id = $11 AND mark = $12 AND look_number = $13
 `
 
 type RecordDownloadJobParams struct {
@@ -878,13 +921,16 @@ type RecordDownloadJobParams struct {
 	LookNumber int64
 	IdleMs     int64
 	ByteAt     sql.NullTime
+	EndedAt    sql.NullTime
+	Reopens    int32
 	KeepRef    int32
 	ClientID   string
 	Mark       string
 	Read       int64
 }
 
-// The job exists, whatever Bloom believed before. read is the look that the caller read.
+// The job exists, whatever Bloom believed before. read is the look that the caller read. Somebody
+// can choose Handled meanwhile, so only a look that reopens the download writes there.
 func (q *Queries) RecordDownloadJob(ctx context.Context, arg RecordDownloadJobParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, recordDownloadJob,
 		arg.JobID,
@@ -894,6 +940,8 @@ func (q *Queries) RecordDownloadJob(ctx context.Context, arg RecordDownloadJobPa
 		arg.LookNumber,
 		arg.IdleMs,
 		arg.ByteAt,
+		arg.EndedAt,
+		arg.Reopens,
 		arg.KeepRef,
 		arg.ClientID,
 		arg.Mark,

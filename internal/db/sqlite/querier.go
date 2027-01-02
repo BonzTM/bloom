@@ -283,7 +283,7 @@ type Querier interface {
 	FinishReleaseSearchSite(ctx context.Context, arg FinishReleaseSearchSiteParams) (int64, error)
 	// A job can exist after an intent, and after a restore also without one. After Give up, somebody
 	// who waits for it has some time to see it.
-	FollowedDownloadClients(ctx context.Context, givenUpAfter string) ([]FollowedDownloadClientsRow, error)
+	FollowedDownloadClients(ctx context.Context, givenUpAfter sql.NullString) ([]FollowedDownloadClientsRow, error)
 	ForbidUsernameMatch(ctx context.Context, arg ForbidUsernameMatchParams) error
 	// A channel that turns alerts off hears nothing more of the open ones, also after it
 	// turned them on again.
@@ -373,6 +373,9 @@ type Querier interface {
 	// History deletion queries shared by SQLite and PostgreSQL.
 	GetWatchForDeletion(ctx context.Context, id string) (GetWatchForDeletionRow, error)
 	GiveUpDownload(ctx context.Context, arg GiveUpDownloadParams) (int64, error)
+	// The client is done with the job, or has it no more, or is gone itself. updated_at stays: it is
+	// the time of the last answer, and this is none.
+	HandleDownload(ctx context.Context, arg HandleDownloadParams) (int64, error)
 	HasOpenProblemReport(ctx context.Context, arg HasOpenProblemReportParams) (bool, error)
 	HasReportableEpisode(ctx context.Context, arg HasReportableEpisodeParams) (bool, error)
 	// An older version must see all of them as off, also after somebody turned one on there. Even
@@ -477,7 +480,7 @@ type Querier interface {
 	ListDownloadClients(ctx context.Context, arg ListDownloadClientsParams) ([]ListDownloadClientsRow, error)
 	ListDownloadManagers(ctx context.Context, arg ListDownloadManagersParams) ([]ListDownloadManagersRow, error)
 	// A view is what the person has to do next, as core.DownloadView says. A job whose client was
-	// removed never changes again.
+	// removed never changes again. One that finished at left_from or before is left behind.
 	ListDownloads(ctx context.Context, arg ListDownloadsParams) ([]ListDownloadsRow, error)
 	// Uploads without an import to which nothing was added since then. This index has the time
 	// of each chunk. SQLite would take the one of import_id, and then read past the content of
@@ -646,7 +649,8 @@ type Querier interface {
 	RecordDefinitionUpdate(ctx context.Context, arg RecordDefinitionUpdateParams) (int64, error)
 	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
 	RecordDownloadClientLogin(ctx context.Context, arg RecordDownloadClientLoginParams) (int64, error)
-	// The job exists, whatever Bloom believed before. read is the look that the caller read.
+	// The job exists, whatever Bloom believed before. read is the look that the caller read. Somebody
+	// can choose Handled meanwhile, so only a look that reopens the download writes there.
 	RecordDownloadJob(ctx context.Context, arg RecordDownloadJobParams) (int64, error)
 	RecordIndexerAnswer(ctx context.Context, arg RecordIndexerAnswerParams) (int64, error)
 	RecordIndexerFailure(ctx context.Context, arg RecordIndexerFailureParams) (int64, error)

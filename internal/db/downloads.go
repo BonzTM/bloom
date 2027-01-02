@@ -95,16 +95,17 @@ func (s *downloads) ListDownloads(ctx context.Context, filter core.DownloadFilte
 	if filter.PageSize < 1 || filter.PageSize > maxDownloadPageSize || (filter.Phase != "" && !filter.Phase.Valid()) || (filter.View != "" && !filter.View.Valid()) {
 		return nil, core.ErrInvalidArgument
 	}
+	leftFrom := core.NormalizeTime(core.LeftoverFrom(filter.At))
 	if s.postgres != nil {
 		rows, err := s.postgres.ListDownloads(ctx, postgres.ListDownloadsParams{
-			Phase: string(filter.Phase), View: string(filter.View), AfterID: filter.AfterID, PageSize: int32(filter.PageSize),
+			Phase: string(filter.Phase), View: string(filter.View), AfterID: filter.AfterID, PageSize: int32(filter.PageSize), LeftFrom: postgresNullableTime(&leftFrom),
 		})
 		return downloadsOf("list downloads", rows, err, func(row postgres.ListDownloadsRow) (postgres.GetDownloadRow, error) {
 			return postgres.GetDownloadRow(row), nil
 		})
 	}
 	rows, err := s.sqlite.ListDownloads(ctx, sqlite.ListDownloadsParams{
-		Phase: string(filter.Phase), View: string(filter.View), AfterID: filter.AfterID, PageSize: int64(filter.PageSize),
+		Phase: string(filter.Phase), View: string(filter.View), AfterID: filter.AfterID, PageSize: int64(filter.PageSize), LeftFrom: sqliteNullableTime(&leftFrom),
 	})
 	return downloadsOf("list downloads", rows, err, func(row sqlite.ListDownloadsRow) (postgres.GetDownloadRow, error) {
 		return sqliteDownloadRow(sqlite.GetDownloadRow(row))
@@ -139,6 +140,8 @@ func sqliteDownloadRow(row sqlite.GetDownloadRow) (postgres.GetDownloadRow, erro
 	looked, lookedErr := parseSQLiteNullableTime(row.LookedAt)
 	byteAt, byteErr := parseSQLiteNullableTime(row.ByteAt)
 	absent, absentErr := parseSQLiteNullableTime(row.AbsentSince)
+	ended, endedErr := parseSQLiteNullableTime(row.EndedAt)
+	handled, handledErr := parseSQLiteNullableTime(row.HandledAt)
 	return postgres.GetDownloadRow{
 		ID: row.ID, AccountID: row.AccountID, AccountName: row.AccountName, ClientID: row.ClientID, ClientKind: row.ClientKind, ClientName: row.ClientName,
 		ClientGone: int32(row.ClientGone), Category: row.Category, SiteID: row.SiteID, SiteName: row.SiteName, //nolint:gosec // 0 or 1.
@@ -147,7 +150,8 @@ func sqliteDownloadRow(row sqlite.GetDownloadRow) (postgres.GetDownloadRow, erro
 		NextTryAt: next, IntentAt: postgresNullableTime(intent), HashOne: row.HashOne, HashTwo: row.HashTwo,
 		JobID: row.JobID, JobState: row.JobState, Look: row.Look, LookedAt: postgresNullableTime(looked), LookNumber: row.LookNumber, CreatedAt: created, UpdatedAt: updated,
 		IdleMs: row.IdleMs, ByteAt: postgresNullableTime(byteAt), AbsentSince: postgresNullableTime(absent), IsMissing: row.IsMissing != 0, StalledAfterMinutes: row.StalledAfterMinutes,
-	}, errors.Join(byteErr, absentErr, nextErr, createdErr, updatedErr, intentErr, lookedErr)
+		EndedAt: postgresNullableTime(ended), HandledAt: postgresNullableTime(handled),
+	}, errors.Join(endedErr, handledErr, byteErr, absentErr, nextErr, createdErr, updatedErr, intentErr, lookedErr)
 }
 
 func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
@@ -171,11 +175,12 @@ func downloadOf(row postgres.GetDownloadRow) (core.Download, error) {
 	if row.IntentAt.Valid {
 		download.IntentAt = core.NormalizeTime(row.IntentAt.Time)
 	}
-	if row.ByteAt.Valid {
-		download.ByteAt = core.NormalizeTime(row.ByteAt.Time)
-	}
-	if row.AbsentSince.Valid {
-		download.AbsentSince = core.NormalizeTime(row.AbsentSince.Time)
+	for target, stored := range map[*time.Time]sql.NullTime{
+		&download.ByteAt: row.ByteAt, &download.AbsentSince: row.AbsentSince, &download.EndedAt: row.EndedAt, &download.HandledAt: row.HandledAt,
+	} {
+		if stored.Valid {
+			*target = core.NormalizeTime(stored.Time)
+		}
 	}
 	if row.LookedAt.Valid {
 		download.Look.At = core.NormalizeTime(row.LookedAt.Time)
@@ -295,6 +300,28 @@ func (s *downloads) GiveUpDownload(ctx context.Context, id string, at time.Time)
 		return err
 	}
 	return fmt.Errorf("give up download: %w", core.ErrDownloadPhase)
+}
+
+func (s *downloads) HandleDownload(ctx context.Context, id string, how core.DownloadHandling, at time.Time) error {
+	const operation = "handle download"
+	at = core.NormalizeTime(at)
+	var rows int64
+	var err error
+	if s.postgres != nil {
+		rows, err = s.postgres.HandleDownload(ctx, postgres.HandleDownloadParams{ID: id, HandledHow: string(how), HandledAt: postgresNullableTime(&at)})
+	} else {
+		rows, err = s.sqlite.HandleDownload(ctx, sqlite.HandleDownloadParams{ID: id, HandledHow: string(how), HandledAt: sqliteNullableTime(&at)})
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", operation, err)
+	}
+	if rows == 1 {
+		return nil
+	}
+	if stored, err := s.GetDownload(ctx, id); err != nil || !stored.HandledAt.IsZero() {
+		return err
+	}
+	return fmt.Errorf("%s: %w", operation, core.ErrDownloadPhase)
 }
 
 func (s *downloads) giveUp(ctx context.Context, id string, at time.Time, uncertainOnly bool) (int64, error) {

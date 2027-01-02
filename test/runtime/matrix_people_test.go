@@ -643,8 +643,8 @@ var holdSends = map[string][]string{
 	},
 }
 
-// addDownloads leaves one that failed and one that is uncertain. The looks change neither,
-// because the client knows no job of theirs.
+// addDownloads leaves one that was not sent, one that is uncertain, and one whose job failed. The
+// looks change none, because the client knows no job of theirs.
 func (s *matrixSite) addDownloads(ctx context.Context, t *testing.T) {
 	t.Helper()
 	const at = "'2026-03-04T05:06:07.000000Z'"
@@ -655,9 +655,14 @@ func (s *matrixSite) addDownloads(ctx context.Context, t *testing.T) {
 			'bloom-` + strings.Repeat(mark, 26) + `', '` + phase + `', ` + at + `, ` + at + `, ` + at + `, COUNT(*), ` + at + `, ` + at + ` FROM restores`
 	}
 	s.shared["download"], s.shared["uncertain download"] = "00000000-0000-4000-8000-0000000000d1", "00000000-0000-4000-8000-0000000000d2"
+	s.shared["ended download"] = "00000000-0000-4000-8000-0000000000d3"
 	pool := s.open(t)
 	defer func() { closeIt(t, pool.Close) }()
-	for _, statement := range []string{insert(s.shared["download"], "failed", "a"), insert(s.shared["uncertain download"], "uncertain", "b")} {
+	for _, statement := range []string{
+		insert(s.shared["download"], "failed", "a"), insert(s.shared["uncertain download"], "uncertain", "b"), insert(s.shared["ended download"], "following", "c"),
+		// The client has it no more, so no look changes it.
+		`UPDATE downloads SET job_state = 'failed', looked_at = intent_at, ended_at = intent_at, absent_since = intent_at, is_missing = TRUE WHERE phase = 'following'`,
+	} {
 		if _, err := pool.ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)
 		}

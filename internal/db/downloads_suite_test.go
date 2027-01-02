@@ -20,10 +20,14 @@ import (
 // downloadSuite has a client, and the stores of one engine.
 type downloadSuite struct {
 	pool    *sql.DB
+	driver  config.Driver
 	store   db.DownloadStore
 	clients db.DownloadClientStore
 	client  core.DownloadClientRecord
 }
+
+// beforeHandledDownloads is the migration below the one that added the end of a job.
+const beforeHandledDownloads = 70
 
 func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Helper()
@@ -58,13 +62,15 @@ func runDownloadEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 		"download keeps the last folder of its job":       testDownloadFolder,
 		"download stalls, also with two processes":        testDownloadIdle,
 		"download is missing after two lists without it":  testDownloadMissing,
+		"downloads from before count from their end":      testDownloadsFromBefore,
+		"download is left behind until it is handled":     testDownloadHandled,
 		"download clients are asked while they have some": testFollowedClients,
 		"download client stays while it has to send":      testClientInUse,
 		"sends of each client for the alerts":             testClientSends,
 		"download client is removed while somebody sends": testClientRemovedDuringASend,
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := &downloadSuite{pool: pool, store: store, clients: clients, client: newDownloadClient(t, "Client")}
+			s := &downloadSuite{pool: pool, driver: driver, store: store, clients: clients, client: newDownloadClient(t, "Client")}
 			t.Cleanup(func() {
 				for _, table := range []string{"downloads", "download_clients", "restores"} {
 					if _, err := pool.ExecContext(context.WithoutCancel(t.Context()), "DELETE FROM "+table); err != nil {
@@ -949,6 +955,130 @@ func testDownloadMissing(t *testing.T, s *downloadSuite) {
 	absent(2003, 2010*time.Second)
 	if got := s.get(t, runs.ID); got.Missing || got.AbsentSince != siteStart.Add(2010*time.Second) {
 		t.Errorf("after the clock was set back: missing %t since %s", got.Missing, got.AbsentSince)
+	}
+}
+
+// The 14 days of an old download begin with the best time that is stored, and never with the day
+// of the upgrade when there is a better one.
+func testDownloadsFromBefore(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	ended := siteStart.Add(-40 * 24 * time.Hour).Truncate(time.Second)
+	ahead := siteStart.Add(40 * 24 * time.Hour)
+	want := map[string]time.Time{}
+	for name, look := range map[string]core.DownloadLook{
+		"the client named the end":    {State: core.DownloadFinished, EndedAt: &ended},
+		"only the last look is known": {State: core.DownloadFailed},
+		"the client has a fast clock": {State: core.DownloadFinished, EndedAt: &ahead},
+		"it runs":                     {State: core.DownloadDownloading},
+	} {
+		look.Number, look.At = 1, siteStart
+		download := s.create(t, name)
+		if err := s.store.RecordDownloadJob(t.Context(), s.client.ID, download.Mark, "job", look); err != nil {
+			t.Fatal(err)
+		}
+		want[download.ID] = map[string]time.Time{"the client named the end": ended, "it runs": {}}[name]
+		if name == "only the last look is known" || name == "the client has a fast clock" {
+			want[download.ID] = siteStart
+		}
+	}
+	if err := errors.Join(db.MigrateDownTo(t.Context(), s.pool, s.driver, beforeHandledDownloads), db.Migrate(t.Context(), s.pool, s.driver)); err != nil {
+		t.Fatal(err)
+	}
+	for id, at := range want {
+		if got := s.get(t, id); !got.EndedAt.Equal(at) || !got.HandledAt.IsZero() {
+			t.Errorf("%s: it ended at %s, want %s", got.Release.Fingerprint, got.EndedAt, at)
+		}
+	}
+}
+
+// DL-13. What ended is somewhere until a person handled it, and a look that overlaps with the
+// click does not take it back.
+func testDownloadHandled(t *testing.T, s *downloadSuite) {
+	t.Helper()
+	const day = 24 * time.Hour
+	finished, failed, runs, gone := s.create(t, "finished"), s.create(t, "failed"), s.create(t, "runs"), s.create(t, "gone")
+	s.saw(t, finished, 0, core.DownloadFinished)
+	s.saw(t, failed, 0, core.DownloadFailed)
+	s.saw(t, runs, 0, core.DownloadDownloading)
+	s.saw(t, gone, 0, core.DownloadDownloading)
+	in := func(when string, after time.Duration, want map[string]core.DownloadView) {
+		t.Helper()
+		got := map[string]core.DownloadView{}
+		for _, view := range []core.DownloadView{core.DownloadViewAttention, core.DownloadViewRunning, core.DownloadViewEnded} {
+			found, err := s.store.ListDownloads(t.Context(), core.DownloadFilter{View: view, PageSize: 100, At: siteStart.Add(after)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, one := range found {
+				if before, twice := got[one.Release.Fingerprint]; twice {
+					t.Errorf("%s: %s is in %s and %s", when, one.Release.Fingerprint, before, view)
+				}
+				got[one.Release.Fingerprint] = view
+			}
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", when, got, want)
+		}
+	}
+	const attention, running, ended = core.DownloadViewAttention, core.DownloadViewRunning, core.DownloadViewEnded
+	in("after 14 days less a second", 14*day-time.Second, map[string]core.DownloadView{"finished": ended, "failed": attention, "runs": running, "gone": running})
+	in("after 14 days", 14*day, map[string]core.DownloadView{"finished": attention, "failed": attention, "runs": running, "gone": running})
+	handle := func(id string) error {
+		return s.store.HandleDownload(t.Context(), id, core.DownloadHandledByPerson, siteStart.Add(15*day))
+	}
+	waits := s.create(t, "waits")
+	for name, id := range map[string]string{"runs": runs.ID, "waits": waits.ID} {
+		if err := handle(id); !errors.Is(err, core.ErrDownloadPhase) {
+			t.Errorf("Handled for one that %s: %v", name, err)
+		}
+	}
+	if err := handle(mustID(t)); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Handled for nothing: %v", err)
+	}
+	// The look has read the download when somebody handles it.
+	look := core.DownloadLook{Number: 9, At: siteStart.Add(15 * day), State: core.DownloadFinished}
+	if err := db.RecordLook(t.Context(), s.store, s.client.ID, finished.Mark, "job", look, once(func() {
+		if err := handle(finished.ID); err != nil {
+			t.Error(err)
+		}
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.get(t, finished.ID); got.HandledAt.IsZero() {
+		t.Error("a look took the click back")
+	}
+	for range 2 { // A double click.
+		if err := errors.Join(handle(finished.ID), handle(failed.ID)); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := s.get(t, finished.ID); !got.HandledAt.Equal(siteStart.Add(15*day)) || !got.EndedAt.Equal(siteStart) || got.Look.Number != 9 {
+		t.Errorf("it is handled at %s, ended at %s, look %d", got.HandledAt, got.EndedAt, got.Look.Number)
+	}
+	// Who reads the order of the answers of a client must not take the click for one.
+	for _, one := range []core.Download{finished, failed} {
+		if got := s.get(t, one.ID); !got.UpdatedAt.Equal(one.UpdatedAt) {
+			t.Errorf("%s: Handled changed the time of the last answer from %s to %s", one.Release.Fingerprint, one.UpdatedAt, got.UpdatedAt)
+		}
+	}
+	in("handled", 90*day, map[string]core.DownloadView{"finished": ended, "failed": ended, "runs": running, "gone": running, "waits": running})
+	// Somebody starts the failed one again at the client.
+	if err := db.RecordLook(t.Context(), s.store, s.client.ID, failed.Mark, "job", core.DownloadLook{Number: 10, At: siteStart.Add(16 * day), State: core.DownloadQueued}, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	var how string
+	if err := s.pool.QueryRowContext(t.Context(), "SELECT handled_how FROM downloads WHERE id = '"+failed.ID+"'").Scan(&how); err != nil || how != "" || !s.get(t, failed.ID).HandledAt.IsZero() {
+		t.Errorf("it runs again, and is handled by %q: %v", how, err)
+	}
+	// Nobody has to do anything for what runs at a client that is gone, and may say so all the same.
+	if err := s.store.GiveUpDownload(t.Context(), waits.ID, siteStart); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.clients.DeleteDownloadClient(t.Context(), s.client.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := handle(gone.ID); err != nil {
+		t.Errorf("Handled after the client was removed: %v", err)
 	}
 }
 

@@ -14,8 +14,9 @@ export function viewOf(download: Download): DownloadView {
   const state = phase === "following" ? job?.state : undefined;
   if (
     phase === "given_up" ||
-    state === "finished" ||
-    (phase === "following" && client.removed)
+    (phase === "following" &&
+      (client.removed || download.handled_at !== undefined)) ||
+    (state === "finished" && download.leftover !== true)
   ) {
     return "ended";
   }
@@ -24,6 +25,7 @@ export function viewOf(download: Download): DownloadView {
     state === "failed" ||
     state === "needs_attention" ||
     download.stalled === true ||
+    download.leftover === true ||
     download.missing_since !== undefined
     ? "attention"
     : "running";
@@ -35,6 +37,16 @@ function hasEnded({ job }: Download): boolean {
     job?.state === "finished" ||
     job?.state === "failed" ||
     job?.state === "needs_attention"
+  );
+}
+
+// Whether somebody can say that they dealt with it: nothing more comes of it by itself.
+export function canBeHandled(download: Download): boolean {
+  const { phase, client, handled_at: handled, missing_since: gone } = download;
+  return (
+    phase === "following" &&
+    handled === undefined &&
+    (hasEnded(download) || gone !== undefined || client.removed)
   );
 }
 

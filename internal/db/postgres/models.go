@@ -294,6 +294,9 @@ type Download struct {
 	ByteAt       sql.NullTime
 	AbsentSince  sql.NullTime
 	IsMissing    bool
+	EndedAt      sql.NullTime
+	HandledAt    sql.NullTime
+	HandledHow   string
 }
 
 type DownloadClient struct {

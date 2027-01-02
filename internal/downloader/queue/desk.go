@@ -105,6 +105,14 @@ func (d *Desk) GiveUp(ctx context.Context, id string) (core.Download, error) {
 	return d.store.GetDownload(ctx, id)
 }
 
+// Handle notes that a person dealt with what a job left. It changes nothing at the client.
+func (d *Desk) Handle(ctx context.Context, id string) (core.Download, error) {
+	if err := d.store.HandleDownload(ctx, id, core.DownloadHandledByPerson, d.clock.Now()); err != nil {
+		return core.Download{}, err
+	}
+	return d.store.GetDownload(ctx, id)
+}
+
 // Get returns one download.
 func (d *Desk) Get(ctx context.Context, id string) (core.Download, error) {
 	return d.store.GetDownload(ctx, id)
@@ -112,6 +120,7 @@ func (d *Desk) Get(ctx context.Context, id string) (core.Download, error) {
 
 // List returns a page, the newest first.
 func (d *Desk) List(ctx context.Context, filter core.DownloadFilter) ([]core.Download, error) {
+	filter.At = d.clock.Now()
 	return d.store.ListDownloads(ctx, filter)
 }
 
