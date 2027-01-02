@@ -15,8 +15,8 @@ SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.devi
 FROM watches w
 JOIN media_servers ms ON ms.id = w.media_server_id
 WHERE (CAST(sqlc.arg(library_filter) AS TEXT) = '' OR w.library_id = CAST(sqlc.arg(library_filter) AS TEXT)
-       OR EXISTS (SELECT 1 FROM library_items li WHERE li.media_server_id = w.media_server_id
-                  AND li.item_id = w.item_id AND li.library_id = CAST(sqlc.arg(library_filter) AS TEXT)))
+       OR CAST(sqlc.arg(library_filter) AS TEXT) = (SELECT li.library_id FROM library_items li
+                  WHERE li.media_server_id = w.media_server_id AND li.item_id = w.item_id))
   AND (CAST(sqlc.arg(item_type_filter) AS TEXT) = '' OR w.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT))
   AND (CAST(sqlc.arg(client_filter) AS TEXT) = '' OR w.client = CAST(sqlc.arg(client_filter) AS TEXT))
   AND (CAST(sqlc.arg(device_filter) AS TEXT) = '' OR w.device_id = CAST(sqlc.arg(device_filter) AS TEXT))
@@ -59,8 +59,8 @@ FROM watches w
 JOIN media_servers ms ON ms.id = w.media_server_id
 WHERE w.media_user_id = sqlc.arg(media_user_id)
   AND (CAST(sqlc.arg(library_filter) AS TEXT) = '' OR w.library_id = CAST(sqlc.arg(library_filter) AS TEXT)
-       OR EXISTS (SELECT 1 FROM library_items li WHERE li.media_server_id = w.media_server_id
-                  AND li.item_id = w.item_id AND li.library_id = CAST(sqlc.arg(library_filter) AS TEXT)))
+       OR CAST(sqlc.arg(library_filter) AS TEXT) = (SELECT li.library_id FROM library_items li
+                  WHERE li.media_server_id = w.media_server_id AND li.item_id = w.item_id))
   AND (CAST(sqlc.arg(item_type_filter) AS TEXT) = '' OR w.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT))
   AND (CAST(sqlc.arg(client_filter) AS TEXT) = '' OR w.client = CAST(sqlc.arg(client_filter) AS TEXT))
   AND (CAST(sqlc.arg(device_filter) AS TEXT) = '' OR w.device_id = CAST(sqlc.arg(device_filter) AS TEXT))
@@ -103,8 +103,8 @@ FROM watches w
 JOIN media_servers ms ON ms.id = w.media_server_id
 WHERE w.media_server_id = sqlc.arg(media_server_id)
   AND (CAST(sqlc.arg(library_filter) AS TEXT) = '' OR w.library_id = CAST(sqlc.arg(library_filter) AS TEXT)
-       OR EXISTS (SELECT 1 FROM library_items li WHERE li.media_server_id = w.media_server_id
-                  AND li.item_id = w.item_id AND li.library_id = CAST(sqlc.arg(library_filter) AS TEXT)))
+       OR CAST(sqlc.arg(library_filter) AS TEXT) = (SELECT li.library_id FROM library_items li
+                  WHERE li.media_server_id = w.media_server_id AND li.item_id = w.item_id))
   AND (CAST(sqlc.arg(item_type_filter) AS TEXT) = '' OR w.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT))
   AND (CAST(sqlc.arg(client_filter) AS TEXT) = '' OR w.client = CAST(sqlc.arg(client_filter) AS TEXT))
   AND (CAST(sqlc.arg(device_filter) AS TEXT) = '' OR w.device_id = CAST(sqlc.arg(device_filter) AS TEXT))
@@ -148,8 +148,8 @@ JOIN media_servers ms ON ms.id = w.media_server_id
 WHERE w.media_server_id = sqlc.arg(media_server_id)
   AND w.media_user_id = sqlc.arg(media_user_id)
   AND (CAST(sqlc.arg(library_filter) AS TEXT) = '' OR w.library_id = CAST(sqlc.arg(library_filter) AS TEXT)
-       OR EXISTS (SELECT 1 FROM library_items li WHERE li.media_server_id = w.media_server_id
-                  AND li.item_id = w.item_id AND li.library_id = CAST(sqlc.arg(library_filter) AS TEXT)))
+       OR CAST(sqlc.arg(library_filter) AS TEXT) = (SELECT li.library_id FROM library_items li
+                  WHERE li.media_server_id = w.media_server_id AND li.item_id = w.item_id))
   AND (CAST(sqlc.arg(item_type_filter) AS TEXT) = '' OR w.item_type = CAST(sqlc.arg(item_type_filter) AS TEXT))
   AND (CAST(sqlc.arg(client_filter) AS TEXT) = '' OR w.client = CAST(sqlc.arg(client_filter) AS TEXT))
   AND (CAST(sqlc.arg(device_filter) AS TEXT) = '' OR w.device_id = CAST(sqlc.arg(device_filter) AS TEXT))

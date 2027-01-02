@@ -33,8 +33,16 @@ func (s *postgresCatalogStore) ListCatalogLibraries(
 	if !core.ValidID(serverID) || !window.Valid() {
 		return nil, core.ErrInvalidArgument
 	}
+	return readSetBased(ctx, s.pool, func(q *postgres.Queries) ([]core.CatalogLibrarySummary, error) {
+		return postgresCatalogLibraries(ctx, q, serverID, window)
+	})
+}
+
+func postgresCatalogLibraries(
+	ctx context.Context, q *postgres.Queries, serverID string, window core.CatalogWindow,
+) ([]core.CatalogLibrarySummary, error) {
 	start, end := catalogWindowTimes(window)
-	rows, err := s.q.CatalogLibraryTypeRows(ctx, postgres.CatalogLibraryTypeRowsParams{
+	rows, err := q.CatalogLibraryTypeRows(ctx, postgres.CatalogLibraryTypeRowsParams{
 		MediaServerID: serverID, WindowEnabled: boolToInt32(window.Enabled), WindowStart: start, WindowEnd: end,
 	})
 	if err != nil {
@@ -49,7 +57,7 @@ func (s *postgresCatalogStore) ListCatalogLibraries(
 		}
 		mapped = append(mapped, catalogLibraryRow{row.LibraryID, row.ItemType, row.ItemCount, plays, seconds})
 	}
-	activity, err := s.q.CatalogLibraryActivityRows(ctx, postgres.CatalogLibraryActivityRowsParams{
+	activity, err := q.CatalogLibraryActivityRows(ctx, postgres.CatalogLibraryActivityRowsParams{
 		MediaServerID: serverID, WindowEnabled: boolToInt32(window.Enabled), WindowStart: start, WindowEnd: end,
 	})
 	if err != nil {
@@ -213,9 +221,11 @@ func (s *postgresCatalogStore) ListCatalogGenres(
 		return nil, core.ErrInvalidArgument
 	}
 	start, end := catalogWindowTimes(window)
-	rows, err := s.q.ListCatalogGenreRows(ctx, postgres.ListCatalogGenreRowsParams{
-		MediaServerID: serverID, LibraryID: libraryID, WindowEnabled: boolToInt32(window.Enabled),
-		WindowStart: start, WindowEnd: end,
+	rows, err := readSetBased(ctx, s.pool, func(q *postgres.Queries) ([]postgres.ListCatalogGenreRowsRow, error) {
+		return q.ListCatalogGenreRows(ctx, postgres.ListCatalogGenreRowsParams{
+			MediaServerID: serverID, LibraryID: libraryID, WindowEnabled: boolToInt32(window.Enabled),
+			WindowStart: start, WindowEnd: end,
+		})
 	})
 	if err != nil {
 		return nil, catalogStoreError("list catalog genres", err)

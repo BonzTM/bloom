@@ -26,8 +26,8 @@ SELECT w.id, w.media_server_id, w.media_user_id, w.username, w.device_id, w.devi
 FROM watches w
 JOIN media_servers ms ON ms.id = w.media_server_id
 WHERE (CAST($1 AS TEXT) = '' OR w.library_id = CAST($1 AS TEXT)
-       OR EXISTS (SELECT 1 FROM library_items li WHERE li.media_server_id = w.media_server_id
-                  AND li.item_id = w.item_id AND li.library_id = CAST($1 AS TEXT)))
+       OR CAST($1 AS TEXT) = (SELECT li.library_id FROM library_items li
+                  WHERE li.media_server_id = w.media_server_id AND li.item_id = w.item_id))
   AND (CAST($2 AS TEXT) = '' OR w.item_type = CAST($2 AS TEXT))
   AND (CAST($3 AS TEXT) = '' OR w.client = CAST($3 AS TEXT))
   AND (CAST($4 AS TEXT) = '' OR w.device_id = CAST($4 AS TEXT))
@@ -224,8 +224,8 @@ FROM watches w
 JOIN media_servers ms ON ms.id = w.media_server_id
 WHERE w.media_server_id = $1
   AND (CAST($2 AS TEXT) = '' OR w.library_id = CAST($2 AS TEXT)
-       OR EXISTS (SELECT 1 FROM library_items li WHERE li.media_server_id = w.media_server_id
-                  AND li.item_id = w.item_id AND li.library_id = CAST($2 AS TEXT)))
+       OR CAST($2 AS TEXT) = (SELECT li.library_id FROM library_items li
+                  WHERE li.media_server_id = w.media_server_id AND li.item_id = w.item_id))
   AND (CAST($3 AS TEXT) = '' OR w.item_type = CAST($3 AS TEXT))
   AND (CAST($4 AS TEXT) = '' OR w.client = CAST($4 AS TEXT))
   AND (CAST($5 AS TEXT) = '' OR w.device_id = CAST($5 AS TEXT))
@@ -423,8 +423,8 @@ JOIN media_servers ms ON ms.id = w.media_server_id
 WHERE w.media_server_id = $1
   AND w.media_user_id = $2
   AND (CAST($3 AS TEXT) = '' OR w.library_id = CAST($3 AS TEXT)
-       OR EXISTS (SELECT 1 FROM library_items li WHERE li.media_server_id = w.media_server_id
-                  AND li.item_id = w.item_id AND li.library_id = CAST($3 AS TEXT)))
+       OR CAST($3 AS TEXT) = (SELECT li.library_id FROM library_items li
+                  WHERE li.media_server_id = w.media_server_id AND li.item_id = w.item_id))
   AND (CAST($4 AS TEXT) = '' OR w.item_type = CAST($4 AS TEXT))
   AND (CAST($5 AS TEXT) = '' OR w.client = CAST($5 AS TEXT))
   AND (CAST($6 AS TEXT) = '' OR w.device_id = CAST($6 AS TEXT))
@@ -623,8 +623,8 @@ FROM watches w
 JOIN media_servers ms ON ms.id = w.media_server_id
 WHERE w.media_user_id = $1
   AND (CAST($2 AS TEXT) = '' OR w.library_id = CAST($2 AS TEXT)
-       OR EXISTS (SELECT 1 FROM library_items li WHERE li.media_server_id = w.media_server_id
-                  AND li.item_id = w.item_id AND li.library_id = CAST($2 AS TEXT)))
+       OR CAST($2 AS TEXT) = (SELECT li.library_id FROM library_items li
+                  WHERE li.media_server_id = w.media_server_id AND li.item_id = w.item_id))
   AND (CAST($3 AS TEXT) = '' OR w.item_type = CAST($3 AS TEXT))
   AND (CAST($4 AS TEXT) = '' OR w.client = CAST($4 AS TEXT))
   AND (CAST($5 AS TEXT) = '' OR w.device_id = CAST($5 AS TEXT))

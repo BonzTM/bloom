@@ -20,6 +20,9 @@ func runActivityEngineTests(t *testing.T, pool *sql.DB, driver config.Driver) {
 	t.Run("activity filters exclusions and uses literal search", func(t *testing.T) {
 		testActivityVisibility(t, pool, driver)
 	})
+	t.Run("activity of a library", func(t *testing.T) {
+		testActivityOfALibrary(t, pool, driver)
+	})
 	t.Run("activity search has ASCII parity", func(t *testing.T) {
 		testActivitySearchParity(t, pool, driver)
 	})
@@ -99,6 +102,47 @@ func testActivityVisibility(t *testing.T, pool *sql.DB, driver config.Driver) {
 	}
 	if _, err = playback.ListWatchPositions(t.Context(), excludedUser.ID); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("excluded watch positions = %v, want not found", err)
+	}
+}
+
+// A watch belongs to the library that was noted with it, and to the one that has its item now.
+func testActivityOfALibrary(t *testing.T, pool *sql.DB, driver config.Driver) {
+	t.Helper()
+	fixture := newRollupFixture(t, pool, driver, "Activity of a library") // Its items are in library-1.
+	watch := func(itemID, libraryID string) core.PlaybackWatch {
+		one := playbackStoreWatch(t, fixture.serverID, fixture.now)
+		one.ServerSessionID, one.ItemID, one.LibraryID, one.LibraryName = "library-"+itemID, itemID, libraryID, libraryID
+		return one
+	}
+	noted, moved, neither := watch("not-in-the-catalog", "library-1"), watch(rollupFirstID, "library-before"), watch("gone", "library-2")
+	if err := fixture.playback.SaveWatches(t.Context(), playbackMutations(noted, moved, neither)); err != nil {
+		t.Fatalf("SaveWatches: %v", err)
+	}
+	activity, ok := fixture.playback.(core.ActivityStore)
+	if !ok {
+		t.Fatal("playback store does not implement ActivityStore")
+	}
+	for libraryID, want := range map[string][]string{
+		"library-1": {noted.ID, moved.ID}, "library-before": {moved.ID}, "library-2": {neither.ID}, "nobody": nil, "": {noted.ID, moved.ID, neither.ID},
+	} {
+		for _, query := range []core.ActivityQuery{
+			{MediaServerID: fixture.serverID}, {MediaServerID: fixture.serverID, MediaUserID: noted.MediaUserID}, {MediaUserID: noted.MediaUserID}, {},
+		} {
+			query.LibraryID, query.Limit = libraryID, 100
+			found, err := activity.ListActivity(t.Context(), query)
+			if err != nil {
+				t.Fatalf("ListActivity %+v: %v", query, err)
+			}
+			var got []string
+			for _, one := range found {
+				if one.MediaServerID == fixture.serverID {
+					got = append(got, one.ID)
+				}
+			}
+			if slices.Sort(got); !slices.Equal(got, slices.Sorted(slices.Values(want))) {
+				t.Errorf("library %q of %+v has %q, want %q", libraryID, query, got, want)
+			}
+		}
 	}
 }
 

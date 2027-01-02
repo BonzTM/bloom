@@ -71,8 +71,7 @@ func NewStatsReader(pool *sql.DB, driver config.Driver) (core.StatsReader, error
 		backend := newSQLiteStatsBackend(pool)
 		return newStatsStore(backend), nil
 	case config.DriverPostgres:
-		backend := newPostgresStatsBackend(pool)
-		return newStatsStore(backend), nil
+		return postgresStatsReader{pool}, nil
 	default:
 		return nil, fmt.Errorf("unsupported database driver %q", driver)
 	}

@@ -131,6 +131,9 @@ contracts) gets an entry here.
 
 ### Fixed
 
+- On PostgreSQL, the pages of a library, the statistics, and the activity of one library no longer fail or take
+  many seconds in the first minute after a large sync, an import, or a restore, which began at about 10,000
+  titles. With PostgreSQL 18, the genres of a series library were slow all the time.
 - SABnzbd no longer refuses, pauses, or fails a release that it never had. This happened when it
   had a folder for backups of NZB files and a setting for duplicates, because Bloom gave every file
   the same name.
