@@ -169,6 +169,7 @@ also before the first download, and work in the same way as the others:
 | GazelleGames | API key with the rights User and Torrents | name. It has games, and some music and books |
 | Orpheus | API key | name. It has music, and some programs and books |
 | Redacted | API key | name. It has music, and some programs and books |
+| IPTorrents | [cookie](#sites-that-need-the-cookie-of-your-browser) and User-Agent of the same browser | name, IMDb ID, season and episode |
 
 Most of these sites do not publish how their interface works. Bloom follows what other public programs do,
 and was not tried at the sites themselves. So look at the first results. In summer, the dates of FileList can
@@ -183,6 +184,10 @@ account. It does not store it. Results of GazelleGames that only lead to another
 
 BroadcastheNet, FileList, and PassThePopcorn allow about 150 calls in an hour. Bloom has no limit for an hour.
 It makes a call only for a search, a file, a test, and its check after 15 quiet minutes.
+
+IPTorrents has no API, so Bloom reads its page. Set **Torrents - Category column** to **Icons** in your settings at
+the site. With words in its place, results come without a category. When the page does not show your account,
+Bloom asks for a new cookie. Nothing public says what the site answers after too many calls.
 
 A site that you added from a definition goes on with definitions, also when a later version of Bloom knows
 the same site without one. To change over, remove it and add it again.

@@ -27,10 +27,22 @@ type ownSite struct {
 
 func (o ownSite) settings(key string) object {
 	entered := object{o.key: key}
+	if o.key == "cookie" {
+		entered[o.key] = "uid=7; pass=" + key
+	}
 	if o.user != "" {
 		entered[o.user] = standin.OwnSiteUser
 	}
 	return entered
+}
+
+// isPublished: a page says how long ago that was, so it is not exact.
+func (o ownSite) isPublished(at time.Time) bool {
+	inexact := time.Duration(0)
+	if o.key == "cookie" {
+		inexact = time.Hour
+	}
+	return at.Sub(time.Date(2026, 12, 31, 1, 4, 5, 0, time.UTC)).Abs() <= inexact
 }
 
 // ownSites are the sites that Bloom knows without a definition, as an operator enters them.
@@ -43,6 +55,7 @@ var ownSites = map[string]ownSite{
 	"orpheus":        {"", "key", "unauthorized", "75"},
 	"redacted":       {"", "key", "unauthorized", "76"},
 	"gazellegames":   {"", "key", "unauthorized", "77"},
+	"iptorrents":     {"useragent", "cookie", "needs_cookie", "78"},
 }
 
 func TestSD10OwnSites(t *testing.T) {
@@ -154,7 +167,7 @@ func (s *site) searchOwnSites(ctx context.Context, t *testing.T, words, state st
 	s.do(ctx, t, http.StatusOK, "own-results", http.MethodGet, "/indexers/searches/"+search.ID+"/results", nil, &results)
 	for _, one := range results.Items {
 		id, _ := strings.CutPrefix(one.SiteName, ownSiteName(""))
-		if one.Title != "Own film 1080p" || one.Size != 1500 || one.Seeders != 5 || !one.PublishedAt.Equal(time.Date(2026, 12, 31, 1, 4, 5, 0, time.UTC)) {
+		if one.Title != "Own film 1080p" || one.Size != 1500 || one.Seeders != 5 || !ownSites[id].isPublished(one.PublishedAt) {
 			t.Errorf("%s found %+v", id, one)
 		}
 		status, file, err := s.api.Send(ctx, http.MethodPost, "/indexers/releases/"+one.ID+"/file", nil)

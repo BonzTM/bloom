@@ -112,7 +112,7 @@ func readGazelle(a account, data []byte) (listing, error) {
 		}
 		all = all.with(read(torrents, func(one gazelleTorrent) row { return rowOfGazelle(a, group, one) }))
 	}
-	return all.known()
+	return all.byTime().known()
 }
 
 func refusedByGazelle(words string) *refusal {

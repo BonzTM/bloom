@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer/definition"
 	"github.com/BonzTM/bloom/internal/indexer/reply"
@@ -31,6 +33,8 @@ type speaker struct {
 	search func(a account, query core.IndexerQuery) []request
 	// read finds the results in a good answer. It runs within the limits for an answer.
 	read func(a account, data []byte) (listing, error)
+	// readPage is there in place of read for a site that answers with a web page.
+	readPage func(a account, data []byte, page *html.Node, now time.Time) (listing, error)
 	// ticket is for a site that wants something more in the address of a file than the operator
 	// enters. Bloom asks for it before each file, and does not keep it.
 	ticket *ticket
@@ -184,15 +188,23 @@ func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.Inde
 }
 
 func (c *Client) ask(ctx context.Context, one request, maxBytes int64) (found listing, size int64, err error) {
-	size, err = c.askJSON(ctx, "search", one, maxBytes, func(data []byte) (readErr error) {
-		found, readErr = c.speaks.read(c.account, data)
-		return readErr
+	size, err = c.call(ctx, "search", one, maxBytes, func(data []byte) (readErr error) {
+		if c.speaks.readPage != nil {
+			return c.reader.ReadPage(ctx, data, func(page *html.Node) error {
+				found, readErr = c.speaks.readPage(c.account, data, page, c.clock.Now())
+				return readErr
+			})
+		}
+		return c.reader.ReadJSON(ctx, data, func() error {
+			found, readErr = c.speaks.read(c.account, data)
+			return readErr
+		})
 	})
 	return found, size, err
 }
 
-// askJSON makes one call, and lets read look at a good answer within the limits.
-func (c *Client) askJSON(ctx context.Context, operation string, one request, maxBytes int64, read func(data []byte) error) (int64, error) {
+// call makes one call, and lets read look at a good answer.
+func (c *Client) call(ctx context.Context, operation string, one request, maxBytes int64, read func(data []byte) error) (int64, error) {
 	done := func() {}
 	defer func() { done() }()
 	response, err := c.send(ctx, one, maxBytes, func(ctx context.Context, body io.Reader) (data []byte, err error) {
@@ -205,7 +217,7 @@ func (c *Client) askJSON(ctx context.Context, operation string, one request, max
 	if kind := c.kindOf(response.Status, reply.StatusKind); kind != "" {
 		return 0, reply.Refused(operation, kind, response.Header, c.clock.Now())
 	}
-	err = c.reader.ReadJSON(ctx, response.Body, func() error { return read(response.Body) })
+	err = read(response.Body)
 	if ctx.Err() != nil {
 		return 0, context.Cause(ctx)
 	}
@@ -240,6 +252,9 @@ func (c *Client) send(ctx context.Context, one request, maxBytes int64, receive 
 		header = c.speaks.header(c.account)
 	}
 	header.Set("Accept", jsonType)
+	if c.speaks.readPage != nil {
+		header.Set("Accept", "text/html")
+	}
 	if one.body != nil {
 		return c.guard.Post(ctx, outbound.Post{URL: one.url, Header: header, ContentType: jsonType, Body: one.body, MaxBytes: maxBytes, Receive: receive})
 	}
@@ -304,9 +319,11 @@ const maxTicketBytes = 1 << 20
 // getTicket also returns a guard that keeps the ticket from every other host.
 func (c *Client) getTicket(ctx context.Context) (string, *outbound.Client, error) {
 	var value string
-	_, err := c.askJSON(ctx, fetchOperation, c.speaks.ticket.ask(c.account), maxTicketBytes, func(data []byte) (readErr error) {
-		value, readErr = c.speaks.ticket.read(data)
-		return readErr
+	_, err := c.call(ctx, fetchOperation, c.speaks.ticket.ask(c.account), maxTicketBytes, func(data []byte) error {
+		return c.reader.ReadJSON(ctx, data, func() (readErr error) {
+			value, readErr = c.speaks.ticket.read(data)
+			return readErr
+		})
 	})
 	if err != nil {
 		return "", nil, err

@@ -75,7 +75,7 @@ func readPassThePopcorn(a account, data []byte) (listing, error) {
 	if all.rows == 0 && *answer.Total != "0" && *answer.Total != "" {
 		return listing{}, errUnknownAnswer // It says that there are results, and has none.
 	}
-	return all.known()
+	return all.byTime().known()
 }
 
 func readMovie(a account, raw json.RawMessage) listing {

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // OwnSiteUser is the user name that each site with an interface of its own accepts, together
@@ -25,6 +27,7 @@ func addOwnSites(mux *http.ServeMux) {
 	addOwnPostSites(mux)
 	addOwnMusicSites(mux)
 	addOwnGames(mux)
+	addOwnPage(mux)
 	mux.HandleFunc("GET /own/filelist/{page}", func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		switch page := r.PathValue("page"); {
@@ -138,13 +141,46 @@ func addOwnGames(mux *http.ServeMux) {
 	})
 }
 
+// OwnSiteBrowser is the User-Agent that belongs to the cookie of IPTorrents.
+const OwnSiteBrowser = OwnSiteUser
+
+// addOwnPage is a site without an API. With another cookie, or from another browser, it shows
+// its page for strangers.
+func addOwnPage(mux *http.ServeMux) {
+	const head = `<html><body><a href="/lout.php">Sign out</a><table id="torrents"><thead><tr><th>Type</th><th>Name</th><th>Sort by size</th><th>Sort by seeders</th><th>Sort by leechers</th></tr></thead><tbody>`
+	isKnown := func(r *http.Request) bool {
+		return r.Header.Get("Cookie") == "uid=7; pass="+IndexerKey && r.Header.Get("User-Agent") == OwnSiteBrowser
+	}
+	mux.HandleFunc("GET /own/iptorrents/t", func(w http.ResponseWriter, r *http.Request) {
+		if !isKnown(r) {
+			writeText(w, "text/html", `<html><form action="/take_login.php"></form></html>`)
+			return
+		}
+		age := time.Since(time.Date(2026, 12, 31, 1, 4, 5, 0, time.UTC)).Seconds()
+		answerWords(w, r.URL.Query().Get("q"), head+`<tr><td colspan="5">No Torrents Found!</td></tr></tbody></table></body></html>`,
+			head+`<tr><td><a href="?48"><img></a></td><td><a class="hv" href="/t/78">Own film 1080p</a><a href="/download.php/78/own.torrent">get</a><div class="sub">Drama | `+
+				strconv.Itoa(int(age))+` seconds ago by somebody</div></td><td>1500 B</td><td>5</td><td>2</td></tr></tbody></table></body></html>`)
+	})
+	mux.HandleFunc("GET /own/iptorrents/download.php/{number}/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if !isKnown(r) {
+			http.Error(w, "no", http.StatusForbidden)
+			return
+		}
+		writeText(w, "application/x-bittorrent", string(TorrentOf(r.PathValue("number"))))
+	})
+}
+
 func answerWords(w http.ResponseWriter, words, empty, found string) {
+	kind := "application/json"
+	if strings.HasPrefix(empty, "<") {
+		kind = "text/html"
+	}
 	switch {
 	case strings.Contains(words, "limit"):
 		http.Error(w, "too many", http.StatusTooManyRequests)
 	case strings.Contains(words, "nothing"):
-		writeText(w, "application/json", empty)
+		writeText(w, kind, empty)
 	default:
-		writeText(w, "application/json", found)
+		writeText(w, kind, found)
 	}
 }
