@@ -3735,7 +3735,7 @@ function discoverDenial() {
   return permissionDenial("requests.create") === undefined ||
     permissionDenial("requests.read.own") === undefined
     ? undefined
-    : (permissionDenial("requests.create") ?? undefined);
+    : permissionDenial("requests.create");
 }
 
 function requestStateFor(

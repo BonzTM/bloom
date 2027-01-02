@@ -69,7 +69,6 @@ function renderWithApi<Result>(context: unknown, hook: () => Result) {
 
 // A form that holds what a person entered in a ref must not hold it until the network is
 // back. Without a network the request fails at once, and the person sees that.
-const entered = "entered" as never;
 const forms: readonly (readonly [string, unknown, () => () => void])[] = [
   [
     "account change",
@@ -77,7 +76,13 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { mutate } = useAccountChange();
       return () => {
-        mutate((api) => api.changePassword(entered));
+        mutate((api) =>
+          api.changePassword({
+            current_password: "entered",
+            new_password: "entered",
+            unlink_media_server_ids: [],
+          }),
+        );
       };
     },
   ],
@@ -87,7 +92,12 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { mutate } = useDefinitionChange("account");
       return () => {
-        mutate((api) => api.setDefinitionSource(entered));
+        mutate((api) =>
+          api.setDefinitionSource({
+            address: "https://a.example/entered",
+            allowed_hosts: [],
+          }),
+        );
       };
     },
   ],
@@ -97,7 +107,7 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { mutate } = useContactChange("a");
       return () => {
-        mutate((api) => api.enterEmail(entered));
+        mutate((api) => api.enterEmail("entered"));
       };
     },
   ],
@@ -107,7 +117,7 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { login } = useLogin();
       return () => {
-        login(entered);
+        login({ username: "a", password: "entered" });
       };
     },
   ],
@@ -117,7 +127,7 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { redeem } = useRedeemPasswordReset("code", () => undefined);
       return () => {
-        redeem(entered);
+        redeem("entered");
       };
     },
   ],
@@ -127,7 +137,10 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { accept } = useAcceptInvite();
       return () => {
-        accept({ code: "code", request: entered });
+        accept({
+          code: "code",
+          request: { username: "a", password: "entered" },
+        });
       };
     },
   ],
@@ -137,7 +150,13 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { register } = useRegisterMediaServer("a");
       return () => {
-        register(entered);
+        register({
+          kind: "jellyfin",
+          name: "a",
+          base_url: "https://a.example",
+          api_key: "entered",
+          allow_insecure: false,
+        });
       };
     },
   ],
@@ -147,7 +166,7 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { save } = useSetSignupHelp("a", "s");
       return () => {
-        save(entered);
+        save("entered");
       };
     },
   ],
@@ -157,7 +176,13 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { register } = useRegisterDownloadManager("a");
       return () => {
-        register(entered);
+        register({
+          kind: "radarr",
+          name: "a",
+          base_url: "https://a.example",
+          api_key: "entered",
+          allow_insecure: false,
+        });
       };
     },
   ],
@@ -167,7 +192,7 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { setKey } = useSetMetadataKey("a", "tmdb");
       return () => {
-        setKey(entered);
+        setKey({ api_key: "entered" });
       };
     },
   ],
@@ -177,7 +202,22 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { save } = useSaveChannel("a");
       return () => {
-        save({ id: undefined, input: entered });
+        save({
+          id: undefined,
+          input: {
+            kind: "webhook",
+            name: "a",
+            enabled: true,
+            subscriptions: [],
+            subject_template: "",
+            body_template: "",
+            webhook: {
+              url: "https://a.example/entered",
+              allow_insecure: false,
+              allow_private: false,
+            },
+          },
+        });
       };
     },
   ],
@@ -187,7 +227,15 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { save } = useSaveIndexerSite("a", undefined, () => undefined);
       return () => {
-        save(entered);
+        save({
+          protocol: "torznab",
+          name: "a",
+          address: "https://a.example",
+          api_key: "entered",
+          allowed_hosts: [],
+          searches_per_day: null,
+          fetches_per_day: null,
+        });
       };
     },
   ],
@@ -197,7 +245,14 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { save } = useSaveDownloadClient("a", undefined, () => undefined);
       return () => {
-        save(entered);
+        save({
+          kind: "sabnzbd",
+          name: "a",
+          address: "https://a.example",
+          username: "a",
+          credential: "entered",
+          category: "",
+        });
       };
     },
   ],
@@ -207,7 +262,14 @@ const forms: readonly (readonly [string, unknown, () => () => void])[] = [
     () => {
       const { read } = useReadCategories("a", undefined);
       return () => {
-        read(entered);
+        read({
+          kind: "sabnzbd",
+          name: "a",
+          address: "https://a.example",
+          username: "a",
+          credential: "entered",
+          category: "",
+        });
       };
     },
   ],

@@ -354,7 +354,7 @@ function useBarHeight(bar: RefObject<HTMLElement | null>): void {
 }
 
 export function RouterErrorPage(): ReactNode {
-  const error: unknown = useRouteError();
+  const error = useRouteError();
   const notFound = isNotFoundError(error);
   return (
     <main>

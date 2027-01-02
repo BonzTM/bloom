@@ -23,7 +23,6 @@ import { managerKindLabel } from "./download-managers-table.js";
 import {
   firstInvalidProfileField,
   readProfileInput,
-  type ProfileField,
   type ProfileFieldErrors,
 } from "./profile-input.js";
 import { describeProfileError } from "./request-errors.js";
@@ -315,7 +314,7 @@ function focusFirstInvalid(
   errors: ProfileFieldErrors,
   fieldRefs: FieldRefs,
 ): void {
-  const first: ProfileField | undefined = firstInvalidProfileField(errors);
+  const first = firstInvalidProfileField(errors);
   if (first !== undefined) {
     fieldRefs[first].current?.focus();
   }
