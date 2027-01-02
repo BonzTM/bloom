@@ -204,7 +204,7 @@ type Querier interface {
 	DeletedWatchExists(ctx context.Context, arg DeletedWatchExistsParams) (bool, error)
 	DismissInviteProvisioningFailure(ctx context.Context, arg DismissInviteProvisioningFailureParams) (int64, error)
 	DropEmailConfirmation(ctx context.Context, arg DropEmailConfirmationParams) error
-	DueIndexerSites(ctx context.Context, since time.Time) ([]string, error)
+	DueIndexerSites(ctx context.Context, arg DueIndexerSitesParams) ([]string, error)
 	// Without the lock, a server that is deleted meanwhile fails the foreign key, and the
 	// sync of every other server waits for the next pass.
 	EnsureLibrarySyncRows(ctx context.Context) error
@@ -537,6 +537,7 @@ type Querier interface {
 	RecordConnectionCheck(ctx context.Context, arg RecordConnectionCheckParams) (ConnectionHealth, error)
 	RecordDeletedWatch(ctx context.Context, arg RecordDeletedWatchParams) error
 	RecordIndexerAnswer(ctx context.Context, arg RecordIndexerAnswerParams) (int64, error)
+	RecordIndexerFailure(ctx context.Context, arg RecordIndexerFailureParams) (int64, error)
 	// An older version notes no library that it read, and can leave a walk that this one
 	// completes. What such a walk stored in a library shows that it read it, unless the
 	// library was left out halfway.
@@ -642,6 +643,9 @@ type Querier interface {
 	TransitionRequest(ctx context.Context, arg TransitionRequestParams) (int64, error)
 	TransitionRequestSeasons(ctx context.Context, arg TransitionRequestSeasonsParams) error
 	TrimWatchPositions(ctx context.Context, watchID string) error
+	// called_at moves out of reach, because an older version reads only that.
+	TurnIndexerSiteOff(ctx context.Context, arg TurnIndexerSiteOffParams) (int64, error)
+	TurnIndexerSiteOn(ctx context.Context, arg TurnIndexerSiteOnParams) (int64, error)
 	TurnModuleOff(ctx context.Context, arg TurnModuleOffParams) (ModuleSwitch, error)
 	// Each change is one statement, so two at once cannot count as one. A module that already is what it
 	// should be changes nothing and returns no row.
@@ -649,6 +653,7 @@ type Querier interface {
 	UpdateAccountIdentityLogin(ctx context.Context, arg UpdateAccountIdentityLoginParams) (int64, error)
 	UpdateAccountPasswordHash(ctx context.Context, arg UpdateAccountPasswordHashParams) (int64, error)
 	// The revision keeps two people from overwriting each other, and a deleted site from coming back.
+	// connection_step is 1 for a new connection, which ends the failure of the old one, and 0 otherwise.
 	UpdateIndexerSite(ctx context.Context, arg UpdateIndexerSiteParams) (int64, error)
 	UpdateMediaServerPublicURL(ctx context.Context, arg UpdateMediaServerPublicURLParams) (int64, error)
 	UpdateNotificationChannel(ctx context.Context, arg UpdateNotificationChannelParams) (int64, error)

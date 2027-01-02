@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -35,8 +36,8 @@ func NewSiteClient(site core.IndexerSite, key core.SecretText, admit func(contex
 
 // client refuses a site whose readable settings repeat the key. They are in the
 // database as they are, and on the page.
-func (s *Service) client(site core.IndexerSite, key core.SecretText) (SiteClient, error) {
-	client, err := s.NewSite(site, key, s.admit)
+func (s *Service) client(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (SiteClient, error) {
+	client, err := s.NewSite(site, key, admit)
 	if err != nil {
 		return nil, err
 	}
@@ -48,9 +49,19 @@ func (s *Service) client(site core.IndexerSite, key core.SecretText) (SiteClient
 	return client, nil
 }
 
-// admit asks the gate for a redirect, which is a new call (ADR 0013).
+// admit asks the gate for a redirect, which is a new call (ADR 0013). It is for a site that
+// is not stored yet.
 func (s *Service) admit(ctx context.Context) error {
 	return s.Gate.Do(ctx, func(context.Context) error { return nil })
+}
+
+// admitTo also asks whether a stored site is still on, and still has this connection.
+func (s *Service) admitTo(site core.IndexerSite) func(context.Context) error {
+	return func(ctx context.Context) error {
+		return s.Gate.Do(ctx, func(ctx context.Context) error {
+			return s.stillCurrent(ctx, site, s.now().Add(2*maxWait)) // The call is under way, so no wait holds it.
+		})
+	}
 }
 
 // check proves that the site works with its key. Most sites tell what they offer
@@ -62,6 +73,8 @@ func (s *Service) check(ctx context.Context, protocol core.IndexerProtocol, clie
 	switch {
 	case ctx.Err() != nil:
 		return core.IndexerCapabilities{}, context.Cause(ctx)
+	case errors.Is(err, core.ErrIndexerBusy):
+		return core.IndexerCapabilities{}, err
 	case limited.Err() != nil:
 		return core.IndexerCapabilities{}, &core.IndexerError{Operation: "check", Kind: core.IndexerTimeout, Err: context.DeadlineExceeded}
 	case err != nil:

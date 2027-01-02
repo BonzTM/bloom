@@ -39,6 +39,7 @@ func (f *fakeIndexerSites) site() core.IndexerSite {
 		ID: strings.TrimPrefix(indexerSitePath, indexerSitesPath+"/"), Protocol: core.IndexerNewznab, Name: "Site", Address: "https://site.test/api",
 		HasAPIKey: true, SearchesPerDay: &limit, Revision: 1, CreatedAt: at, UpdatedAt: at,
 		Capabilities: core.IndexerCapabilities{Categories: []int{2000, 2040, 5000}},
+		Failure:      &core.IndexerFailure{Count: 2, Reason: "host_not_allowed", Host: "files.test", Since: at, WaitUntil: at.Add(5 * time.Minute)},
 	}
 }
 
@@ -80,6 +81,12 @@ func (f *fakeIndexerSites) Test(context.Context, string) (core.IndexerSite, erro
 	return f.answer("test")
 }
 
+func (f *fakeIndexerSites) Switch(_ context.Context, _ string, on bool) (core.IndexerSite, error) {
+	site, err := f.answer("switch")
+	site.Off = !on
+	return site, err
+}
+
 // newIndexerHarness has the routes of a module that is on.
 func newIndexerHarness(t *testing.T) (authHarness, *http.Cookie) {
 	t.Helper()
@@ -103,6 +110,8 @@ func TestIndexerSiteRoutes(t *testing.T) {
 		{http.MethodPost, indexerSitesPath, indexerSiteBody, "IndexerSite", "indexer_site.create", http.StatusCreated},
 		{http.MethodPut, indexerSitePath, change, "IndexerSite", "indexer_site.update", http.StatusOK},
 		{http.MethodPost, indexerSitePath + "/test", "", "IndexerSite", "indexer_site.test", http.StatusOK},
+		{http.MethodPut, indexerSitePath + "/enabled", `{"enabled":false}`, "IndexerSite", "indexer_site.disable", http.StatusOK},
+		{http.MethodPut, indexerSitePath + "/enabled", `{"enabled":true}`, "IndexerSite", "indexer_site.enable", http.StatusOK},
 		{http.MethodGet, indexerSitesPath + "?page_size=1", "", "IndexerSitesResponse", "", http.StatusOK},
 		{http.MethodDelete, indexerSitePath, "", "", "indexer_site.delete", http.StatusNoContent},
 	} {
@@ -128,6 +137,9 @@ func TestIndexerSiteRoutes(t *testing.T) {
 		t.Errorf("the change without a key arrived as %+v for revision %d", got.settings, got.revision)
 	}
 	list := h.request(t, http.MethodGet, indexerSitesPath+"?page_size=1", "", cookie).Body.String()
+	if !strings.Contains(list, `"failure":{"reason":"host_not_allowed","host":"files.test","since":"2027-01-01T12:00:00Z","wait_until":"2027-01-01T12:05:00Z"}`) || !strings.Contains(list, `"enabled":true`) {
+		t.Errorf("the list hides the failure or the switch: %s", list)
+	}
 	if !strings.Contains(list, `"media_kinds":["movies","series"]`) || strings.Contains(list, `"next_cursor":""`) || strings.Count(list, `"revision"`) != 1 {
 		t.Errorf("the first page of two = %s", list)
 	}
@@ -195,6 +207,7 @@ func TestEachFailedCheckHasItsReason(t *testing.T) {
 		"another host":         {failed(core.IndexerBlocked, "host_not_allowed", "cdn.test"), 422, `"reason":"host_not_allowed","host":"cdn.test"`},
 		"the key again":        {&core.IndexerSiteFieldError{Field: "api_key", Code: "required"}, 422, `"field":"api_key","code":"required"`},
 		"somebody else":        {core.ErrIndexerSiteChanged, 409, `"code":"indexer_site_changed"`},
+		"another call runs":    {core.ErrIndexerBusy, 409, `"code":"indexer_site_busy"`},
 		"the same name":        {core.ErrAlreadyExists, 409, `"code":"already_exists"`},
 		"a deleted site":       {core.ErrNotFound, 404, `"code":"not_found"`},
 		"off during the check": {stoppedBy(core.ErrModuleOff), 404, `"code":"module_disabled"`},
@@ -231,6 +244,7 @@ func TestIndexerSitesNeedThePermissionAndTheModule(t *testing.T) {
 		{http.MethodPut, indexerSitePath},
 		{http.MethodDelete, indexerSitePath},
 		{http.MethodPost, indexerSitePath + "/test"},
+		{http.MethodPut, indexerSitePath + "/enabled"},
 	}
 	for _, call := range calls {
 		h.audit.reset()

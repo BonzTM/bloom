@@ -239,6 +239,22 @@ it("tests a site, and removes it after a question", async () => {
   ).toBeVisible();
 });
 
+it("says that a site was not asked while other calls to it run", async () => {
+  const user = userEvent.setup();
+  setMockIndexerSites([mockIndexerSite]);
+  await openSites();
+  server.use(
+    http.post(
+      `${PATH}/:id/test`,
+      jsonApi(() => indexerRefusal(409, "indexer_site_busy")),
+    ),
+  );
+  await user.click(screen.getByRole("button", { name: "Test Alpha" }));
+  expect(
+    await screen.findByText(/still busy with this site, so it was not asked/u),
+  ).toBeVisible();
+});
+
 it("keeps no key in the cache while a save runs or after it failed", async () => {
   const user = userEvent.setup();
   const gate = createGate();
@@ -334,4 +350,40 @@ it("takes the page out of the menu when somebody else turned the module off", as
       menu.queryByRole("link", { name: "Indexers" }),
     ).not.toBeInTheDocument();
   });
+});
+
+it("shows why a site does not work, and since when, until a good test", async () => {
+  const user = userEvent.setup();
+  setMockIndexerSites([
+    {
+      ...mockIndexerSite,
+      failure: {
+        reason: "unauthorized",
+        since: "2026-12-31T08:00:00Z",
+        wait_until: "2026-12-31T14:00:00Z",
+      },
+    },
+  ]);
+  const { table } = await openSites();
+  const row = within(table).getByRole("row", { name: /^Alpha/ });
+  expect(row).toHaveTextContent("Does not work");
+  expect(row).toHaveTextContent("refuses this API key");
+  expect(row).toHaveTextContent("Bloom tries again soon.");
+  const times = [...row.querySelectorAll("time")].map((time) => time.dateTime);
+  expect(times).toEqual(["2026-12-31T08:00:00Z"]);
+  await user.click(screen.getByRole("button", { name: "Test Alpha" }));
+  expect(await within(table).findByText("Works")).toBeVisible();
+});
+
+it("turns a site off and on", async () => {
+  const user = userEvent.setup();
+  setMockIndexerSites([mockIndexerSite]);
+  const { table } = await openSites();
+  await user.click(screen.getByRole("button", { name: "Turn off Alpha" }));
+  expect(await within(table).findByText("Off")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Test Alpha" }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Turn on Alpha" }));
+  expect(await within(table).findByText("Works")).toBeVisible();
 });

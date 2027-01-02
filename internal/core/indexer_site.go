@@ -19,6 +19,28 @@ const (
 // ErrIndexerSiteChanged reports that somebody else changed the site in between.
 var ErrIndexerSiteChanged = errors.New("the indexer site was changed by somebody else")
 
+// ErrIndexerSiteOff reports that the operator turned the site off, so it gets no call.
+var ErrIndexerSiteOff = errors.New("the indexer site is turned off")
+
+// ErrIndexerBusy reports that other calls to the site took the whole time of this one, so it
+// was not made.
+var ErrIndexerBusy = errors.New("other calls to the indexer site took the whole time")
+
+// IndexerFailure is what the last calls of a site have in common: they failed.
+type IndexerFailure struct {
+	// Count is the number of failures in a row, and Since the time of the first one.
+	Count int
+	Since time.Time
+	// Reason is safe to show. Host is the other host of a refused address, or empty.
+	Reason, Host string
+	// NeedsSearch says that one of the failures in a row was of a kind that only a search
+	// shows, such as a refused key. Until a search works, a good list of what the site offers
+	// does not end the failure.
+	NeedsSearch bool
+	// WaitUntil is when Bloom itself calls the site again at the earliest.
+	WaitUntil time.Time
+}
+
 // IndexerSiteFieldError names the setting of a site that cannot be used. It never has
 // the value, which can hold a key.
 type IndexerSiteFieldError struct {
@@ -45,8 +67,15 @@ type IndexerSite struct {
 	// Capabilities are from the last good call.
 	Capabilities IndexerCapabilities
 	HasAPIKey    bool
+	// Off says that the operator turned the site off.
+	Off bool
+	// Failure is nil when the last call worked.
+	Failure *IndexerFailure
 	// Revision grows with each change of the settings.
-	Revision             int64
+	Revision int64
+	// Connection grows with each change of the address, the key, or the protocol. What a
+	// call showed counts only for the connection that it had.
+	Connection           int64
 	CreatedAt, UpdatedAt time.Time
 }
 
@@ -69,34 +98,63 @@ type IndexerSiteReader interface {
 type IndexerSiteWriter interface {
 	CreateIndexerSite(ctx context.Context, site IndexerSiteRecord) error
 	// UpdateIndexerSite replaces the settings when the stored revision is the one before
-	// site.Revision. Otherwise it returns ErrIndexerSiteChanged or ErrNotFound.
-	UpdateIndexerSite(ctx context.Context, site IndexerSiteRecord) error
+	// site.Revision. Otherwise it returns ErrIndexerSiteChanged or ErrNotFound. With a new
+	// connection, the failure of the old one ends in the same step.
+	UpdateIndexerSite(ctx context.Context, site IndexerSiteRecord, newConnection bool) error
 	DeleteIndexerSite(ctx context.Context, id string) error
 }
 
-// IndexerSiteAnswers keeps what the sites say about themselves.
+// IndexerSiteAnswers keeps what the sites say about themselves, and whether they are on.
 type IndexerSiteAnswers interface {
-	// RecordIndexerAnswer returns ErrNotFound when the site is gone, and
-	// ErrIndexerSiteChanged when it has another revision.
-	RecordIndexerAnswer(ctx context.Context, id string, revision int64, answer IndexerCapabilities) error
+	// RecordIndexerAnswer also ends the failure. Both return ErrNotFound when the site is
+	// gone, and ErrIndexerSiteChanged when it has another connection.
+	RecordIndexerAnswer(ctx context.Context, id string, connection int64, answer IndexerCapabilities) error
+	RecordIndexerFailure(ctx context.Context, id string, connection int64, failure IndexerFailure) error
+	// SwitchIndexerSite turns a site on or off. It returns false when it already was so.
+	// A site that goes on counts as not called yet.
+	SwitchIndexerSite(ctx context.Context, id string, on bool, at time.Time) (bool, error)
 }
 
 // IndexerCallClaim is the turn for one call to a site. Each kind of call needs one.
 type IndexerCallClaim struct {
-	SiteID   string
-	Revision int64
+	SiteID     string
+	Connection int64
 	// At is when the call starts, and Until when the claim ends by itself.
 	At, Until time.Time
 	// QuietSince refuses the claim when the site had a call after this time.
 	QuietSince time.Time
+	// WaitsUntil refuses the claim when the site must wait longer than this time. A person
+	// does not have to wait.
+	WaitsUntil time.Time
 }
+
+// IndexerPause is why Bloom makes no call to a site for now.
+type IndexerPause string
+
+const (
+	// IndexerPauseWait follows a failure of the site.
+	IndexerPauseWait IndexerPause = "waits"
+	// IndexerPauseLimit is the daily limit that the operator set.
+	IndexerPauseLimit IndexerPause = "daily_limit"
+)
+
+// IndexerPauseError reports that the site got no call, and when the next one can start.
+type IndexerPauseError struct {
+	Pause IndexerPause
+	Until time.Time
+	// Reason is the one of the failure for a wait, and empty for a limit.
+	Reason string
+}
+
+func (e *IndexerPauseError) Error() string { return "indexer site makes a pause: " + string(e.Pause) }
 
 // IndexerSiteCalls gives all processes one turn after the other at each site.
 type IndexerSiteCalls interface {
-	// DueIndexerSites returns the sites without a call since a time.
-	DueIndexerSites(ctx context.Context, since time.Time) ([]string, error)
+	// DueIndexerSites returns the sites that are on, do not wait at now, and had no call
+	// since a time.
+	DueIndexerSites(ctx context.Context, since, now time.Time) ([]string, error)
 	// ClaimIndexerCall returns false when another call has the turn, when the last one is
-	// too short ago, and when the site is gone or has another revision.
+	// too short ago, and when the site waits, is off or gone, or has another connection.
 	ClaimIndexerCall(ctx context.Context, claim IndexerCallClaim) (bool, error)
 	// ReleaseIndexerCall ends a claim, so that the next call can start at a time.
 	ReleaseIndexerCall(ctx context.Context, claim IndexerCallClaim, next time.Time) error

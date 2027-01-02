@@ -87,6 +87,12 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
 - The key is never returned. To change a site, send all its settings with the `revision` that you
   read. Without `api_key`, or with an empty one, the stored key stays, and `null` removes it. Another scheme, host, or port needs the key again.
 - `POST /api/v1/indexers/sites/{id}/test` checks a saved site again.
+- `failure` of a site says why its last calls failed, `since` when, and that Bloom itself makes no
+  call before `wait_until`. It is absent when the last call worked. A test ends the wait.
+- `PUT /api/v1/indexers/sites/{id}/enabled` with `{"enabled":false}` turns a site off. A test, or
+  another address or key, is then `409` with `indexer_site_off`.
+- `409` with `indexer_site_busy` means that other calls to the site took the whole time. The site was
+  not asked. Try again.
 
 Bloom does not search for releases yet. It stores the daily limits, and calls each site once
 after 15 minutes without another call.

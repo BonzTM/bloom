@@ -61,10 +61,12 @@ type world struct {
 	kinds   []int
 	refuses map[string]error // by operation
 	delay   time.Duration
+	// redirects makes each call lead to a second one.
+	redirects bool
 }
 
-func (w *world) newSite(site core.IndexerSite, key core.SecretText, _ func(context.Context) error) (indexer.SiteClient, error) {
-	return &fakeSite{world: w, address: site.Address, key: key.Reveal()}, nil
+func (w *world) newSite(site core.IndexerSite, key core.SecretText, admit func(context.Context) error) (indexer.SiteClient, error) {
+	return &fakeSite{world: w, address: site.Address, key: key.Reveal(), admit: admit}, nil
 }
 
 func (w *world) all() []siteCall {
@@ -76,9 +78,24 @@ func (w *world) all() []siteCall {
 type fakeSite struct {
 	world        *world
 	address, key string
+	admit        func(context.Context) error
 }
 
 func (s *fakeSite) call(ctx context.Context, operation string) error {
+	err := s.connect(ctx, operation)
+	s.world.mu.Lock()
+	redirects := s.world.redirects
+	s.world.mu.Unlock()
+	if err != nil || !redirects {
+		return err
+	}
+	if err := s.admit(ctx); err != nil {
+		return &core.IndexerError{Operation: operation, Kind: core.IndexerBlocked, Reason: "stopped", Err: err}
+	}
+	return s.connect(ctx, operation+" redirect")
+}
+
+func (s *fakeSite) connect(ctx context.Context, operation string) error {
 	s.world.mu.Lock()
 	s.world.calls = append(s.world.calls, siteCall{s.address, s.key, operation, time.Now()})
 	err, delay := s.world.refuses[operation], s.world.delay

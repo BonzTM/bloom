@@ -38,6 +38,7 @@ until somebody searches. This can take 30 seconds. A site that does not pass is 
 - **Limits.** Enter how many searches, and how many downloaded files, the site allows in 24 hours.
   Empty means no limit. Bloom stores them now, and will keep to them once it searches.
 - **Other allowed hosts.** Some sites keep their files at another host. It never gets the API key.
+  When a site failed for such a host and you allow it, Bloom checks the site at once.
   Bloom does not follow a site to another address in a private network.
 
 ## Change, test, or remove a site
@@ -49,3 +50,24 @@ until somebody searches. This can take 30 seconds. A site that does not pass is 
 
 Bloom never shows a stored key. It makes one call at a time to each site, at least 2 seconds
 apart. A site that had none for 15 minutes gets one light call.
+
+## Turn one site off
+
+**Turn off** stops every call to one site, and keeps its settings and its key. You can still change
+its name and its limits. A new address or key needs a check, so turn the site on first. After
+**Turn on**, Bloom checks the site within a minute, unless it still waits after a failure.
+
+## When a site does not work
+
+The list says why, since when, and when Bloom tries again. The other sites go on as before.
+
+| After | Bloom waits |
+|---|---|
+| the first failure | 1 minute |
+| more failures in a row | 5, 10, 20, 40, and then 60 minutes |
+| a site that says how long to wait | as long as it says, up to 24 hours |
+| a refused API key | 6 hours |
+
+Bloom then checks the site with its next regular call, which can be up to 15 minutes later. **Test**
+does not wait: it asks the site now, and a good answer ends the wait. A restart of Bloom keeps the
+waits.

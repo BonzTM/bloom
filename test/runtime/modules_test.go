@@ -104,10 +104,25 @@ func checkIndexersAfterReturn(ctx context.Context, t *testing.T, s *site, state 
 			t.Errorf("%s of the site was %s, and is now %s", column, value, after[column])
 		}
 	}
+	if s.indexerNamed(ctx, t, "Off site").Enabled {
+		t.Error("the site that was off is on after the return")
+	}
 	calls := s.indexer.Calls("", "")
+	off := s.indexer.Calls("", "/torznab")
+	if len(off) == 0 || off[len(off)-1].At.After(state.backAt) {
+		t.Errorf("the site that is off got %d calls, the last one after the step back", len(off))
+	}
 	onOlder := slices.ContainsFunc(calls, func(call standin.Call) bool { return call.At.After(state.backAt) && call.At.Before(state.forwardAt) })
 	if before == nil || onOlder && !olderHas(t, "/indexers/sites") {
 		t.Errorf("the site was stored: %t, and the older version called it: %t", before != nil, onOlder)
 	}
 	s.do(ctx, t, http.StatusOK, "indexer-after-return", http.MethodPost, "/indexers/sites/"+text(before["id"])+"/test", nil, nil)
+}
+
+// leaveSiteOff saves a site and turns it off. An older version must not call it either.
+func (s *site) leaveSiteOff(ctx context.Context, t *testing.T) {
+	t.Helper()
+	var saved indexerSite
+	s.do(ctx, t, http.StatusCreated, "indexer-off-site", http.MethodPost, "/indexers/sites", s.newIndexer("Off site", "torznab", "/torznab/api", standin.IndexerKey), &saved)
+	s.do(ctx, t, http.StatusOK, "indexer-off-switch", http.MethodPut, "/indexers/sites/"+saved.ID+"/enabled", object{"enabled": false}, nil)
 }

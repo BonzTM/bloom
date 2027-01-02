@@ -105,12 +105,14 @@ func (s *indexerSites) GetIndexerSite(ctx context.Context, id string) (core.Inde
 func sqliteIndexerSiteRow(row sqlite.GetIndexerSiteRow) (postgres.GetIndexerSiteRow, error) {
 	created, createdErr := parseSQLiteTime(row.CreatedAt)
 	updated, updatedErr := parseSQLiteTime(row.UpdatedAt)
+	optional, optionalErr := sqliteNullTimes(row.FailedSince, row.WaitUntil, row.TurnedOffAt)
 	return postgres.GetIndexerSiteRow{
 		ID: row.ID, Protocol: row.Protocol, Name: row.Name, Address: row.Address, AllowedHosts: row.AllowedHosts,
 		SearchesPerDay: row.SearchesPerDay, FetchesPerDay: row.FetchesPerDay, Capabilities: row.Capabilities,
 		CredentialCiphertext: row.CredentialCiphertext, KeyID: row.KeyID, Revision: row.Revision,
-		CreatedAt: created, UpdatedAt: updated,
-	}, errors.Join(createdErr, updatedErr)
+		CreatedAt: created, UpdatedAt: updated, Connection: row.Connection, Failures: row.Failures, NeedsSearch: row.NeedsSearch != 0, FailureReason: row.FailureReason, FailureHost: row.FailureHost,
+		FailedSince: optional[0], WaitUntil: optional[1], TurnedOffAt: optional[2],
+	}, errors.Join(createdErr, updatedErr, optionalErr)
 }
 
 func indexerSiteRecord(row postgres.GetIndexerSiteRow) (core.IndexerSiteRecord, error) {
@@ -119,6 +121,7 @@ func indexerSiteRecord(row postgres.GetIndexerSiteRow) (core.IndexerSiteRecord, 
 		SearchesPerDay: dailyLimit(row.SearchesPerDay), FetchesPerDay: dailyLimit(row.FetchesPerDay),
 		HasAPIKey: row.CredentialCiphertext != nil, Revision: row.Revision,
 		CreatedAt: core.NormalizeTime(row.CreatedAt), UpdatedAt: core.NormalizeTime(row.UpdatedAt),
+		Off: row.TurnedOffAt.Valid, Connection: row.Connection, Failure: indexerFailure(row),
 	}
 	err := errors.Join(
 		json.Unmarshal([]byte(row.AllowedHosts), &site.Hosts), json.Unmarshal([]byte(row.Capabilities), &site.Capabilities),
@@ -195,17 +198,21 @@ func indexerSiteWriteError(operation string, err error) error {
 	return fmt.Errorf("%s: %w", operation, err)
 }
 
-func (s *indexerSites) UpdateIndexerSite(ctx context.Context, site core.IndexerSiteRecord) error {
+func (s *indexerSites) UpdateIndexerSite(ctx context.Context, site core.IndexerSiteRecord, newConnection bool) error {
 	hosts, capabilities, err := storedIndexerSettings(site.IndexerSite)
 	if err != nil || !validIndexerSite(site) {
 		return fmt.Errorf("update indexer site: %w", errors.Join(core.ErrInvalidArgument, err))
 	}
-	at := core.NormalizeTime(site.UpdatedAt)
+	at, step := core.NormalizeTime(site.UpdatedAt), int64(0)
+	if newConnection {
+		step = 1
+	}
 	values := postgres.UpdateIndexerSiteParams{
 		ID: site.ID, Protocol: string(site.Protocol), Name: site.Name, NameKey: core.MediaServerNameKey(site.Name),
 		Address: site.Address, AllowedHosts: hosts, SearchesPerDay: storedDailyLimit(site.SearchesPerDay),
 		FetchesPerDay: storedDailyLimit(site.FetchesPerDay), Capabilities: capabilities,
 		CredentialCiphertext: site.CredentialCiphertext, KeyID: site.KeyID, UpdatedAt: at, PreviousRevision: site.Revision - 1,
+		ConnectionStep: step,
 	}
 	var changed int64
 	if s.postgres != nil {
@@ -216,6 +223,7 @@ func (s *indexerSites) UpdateIndexerSite(ctx context.Context, site core.IndexerS
 			AllowedHosts: hosts, SearchesPerDay: values.SearchesPerDay, FetchesPerDay: values.FetchesPerDay,
 			Capabilities: capabilities, CredentialCiphertext: values.CredentialCiphertext, KeyID: values.KeyID,
 			UpdatedAt: formatSQLiteTime(at), PreviousRevision: values.PreviousRevision,
+			ConnectionStep: step,
 		})
 	}
 	if err != nil || changed == 1 {
@@ -246,13 +254,14 @@ func (s *indexerSites) DeleteIndexerSite(ctx context.Context, id string) error {
 	return indexerSiteWriteError("delete indexer site", err)
 }
 
-func (s *indexerSites) DueIndexerSites(ctx context.Context, since time.Time) ([]string, error) {
+func (s *indexerSites) DueIndexerSites(ctx context.Context, since, now time.Time) ([]string, error) {
+	now = core.NormalizeTime(now)
 	var due []string
 	var err error
 	if s.postgres != nil {
-		due, err = s.postgres.DueIndexerSites(ctx, core.NormalizeTime(since))
+		due, err = s.postgres.DueIndexerSites(ctx, postgres.DueIndexerSitesParams{Since: core.NormalizeTime(since), NowAt: nullableTime(&now)})
 	} else {
-		due, err = s.sqlite.DueIndexerSites(ctx, formatSQLiteTime(since))
+		due, err = s.sqlite.DueIndexerSites(ctx, sqlite.DueIndexerSitesParams{Since: formatSQLiteTime(since), NowAt: sqliteNullableTime(&now)})
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list due indexer sites: %w", err)
@@ -262,16 +271,17 @@ func (s *indexerSites) DueIndexerSites(ctx context.Context, since time.Time) ([]
 
 func (s *indexerSites) ClaimIndexerCall(ctx context.Context, claim core.IndexerCallClaim) (bool, error) {
 	at, until, quiet := core.NormalizeTime(claim.At), core.NormalizeTime(claim.Until), core.NormalizeTime(claim.QuietSince)
+	waits := core.NormalizeTime(claim.WaitsUntil)
 	var claimed int64
 	var err error
 	if s.postgres != nil {
 		claimed, err = s.postgres.ClaimIndexerCall(ctx, postgres.ClaimIndexerCallParams{
-			ID: claim.SiteID, Revision: claim.Revision, CalledAt: at, UntilAt: until, QuietSince: quiet,
+			ID: claim.SiteID, Connection: claim.Connection, CalledAt: at, UntilAt: until, QuietSince: quiet, WaitsUntil: nullableTime(&waits),
 		})
 	} else {
 		claimed, err = s.sqlite.ClaimIndexerCall(ctx, sqlite.ClaimIndexerCallParams{
-			ID: claim.SiteID, Revision: claim.Revision, CalledAt: formatSQLiteTime(at),
-			UntilAt: formatSQLiteTime(until), QuietSince: formatSQLiteTime(quiet),
+			ID: claim.SiteID, Connection: claim.Connection, CalledAt: formatSQLiteTime(at),
+			UntilAt: formatSQLiteTime(until), QuietSince: formatSQLiteTime(quiet), WaitsUntil: sqliteNullableTime(&waits),
 		})
 	}
 	if err != nil {
@@ -296,7 +306,7 @@ func (s *indexerSites) ReleaseIndexerCall(ctx context.Context, claim core.Indexe
 	return nil
 }
 
-func (s *indexerSites) RecordIndexerAnswer(ctx context.Context, id string, revision int64, answer core.IndexerCapabilities) error {
+func (s *indexerSites) RecordIndexerAnswer(ctx context.Context, id string, connection int64, answer core.IndexerCapabilities) error {
 	const operation = "record the answer of an indexer site"
 	capabilities, err := json.Marshal(answer)
 	if err != nil {
@@ -304,9 +314,9 @@ func (s *indexerSites) RecordIndexerAnswer(ctx context.Context, id string, revis
 	}
 	var changed int64
 	if s.postgres != nil {
-		changed, err = s.postgres.RecordIndexerAnswer(ctx, postgres.RecordIndexerAnswerParams{ID: id, Revision: revision, Capabilities: string(capabilities)})
+		changed, err = s.postgres.RecordIndexerAnswer(ctx, postgres.RecordIndexerAnswerParams{ID: id, Connection: connection, Capabilities: string(capabilities)})
 	} else {
-		changed, err = s.sqlite.RecordIndexerAnswer(ctx, sqlite.RecordIndexerAnswerParams{ID: id, Revision: revision, Capabilities: string(capabilities)})
+		changed, err = s.sqlite.RecordIndexerAnswer(ctx, sqlite.RecordIndexerAnswerParams{ID: id, Connection: connection, Capabilities: string(capabilities)})
 	}
 	switch {
 	case err != nil:

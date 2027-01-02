@@ -31,6 +31,7 @@ export const mockIndexerSite: IndexerSite = {
   allowed_hosts: ["files.example.com"],
   searches_per_day: 100,
   media_kinds: ["movies", "series"],
+  enabled: true,
   revision: 1,
 };
 
@@ -106,6 +107,7 @@ async function save(
         : key !== null,
     allowed_hosts: body.allowed_hosts,
     media_kinds: ["movies"],
+    enabled: stored?.enabled ?? true,
     revision: (stored?.revision ?? 0) + 1,
     ...(body.searches_per_day === null
       ? {}
@@ -190,14 +192,37 @@ export function createIndexerHandlers({ jsonApi, denial }: IndexersMock) {
         );
       }),
     ),
+    http.put(
+      `${path}/:id/enabled`,
+      jsonApi(async ({ request, params }) => {
+        const stored = find(params.id);
+        const no = refused() ?? (stored === undefined ? missing() : undefined);
+        if (stored === undefined || no !== undefined) {
+          return no;
+        }
+        const { enabled } = z
+          .object({ enabled: z.boolean() })
+          .parse(await request.json());
+        const site = { ...stored, enabled };
+        sites = sites.map((one) => (one.id === site.id ? site : one));
+        return HttpResponse.json(site);
+      }),
+    ),
     http.post(
       `${path}/:id/test`,
       jsonApi(({ params }) => {
         const stored = find(params.id);
-        return (
-          refused() ??
-          (stored === undefined ? missing() : HttpResponse.json(stored))
-        );
+        const no = refused() ?? (stored === undefined ? missing() : undefined);
+        if (stored === undefined || no !== undefined) {
+          return no;
+        }
+        if (!stored.enabled) {
+          return indexerRefusal(409, "indexer_site_off");
+        }
+        const works = { ...stored };
+        delete works.failure;
+        sites = sites.map((one) => (one.id === works.id ? works : one));
+        return HttpResponse.json(works);
       }),
     ),
     http.delete(

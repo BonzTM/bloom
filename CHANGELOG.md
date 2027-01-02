@@ -339,6 +339,11 @@ contracts) gets an entry here.
   searches. Migration 00052 adds the sites.
 - **Settings → Indexers** adds, changes, tests, and removes these sites. It is in the menu only
   while the module is on. See [Indexers](docs/indexers.md).
+- A site that fails gets no call of Bloom itself for 1 minute, and for up to an hour after more
+  failures in a row. A wait that the site asks for wins, up to 24 hours, and a refused key waits
+  6 hours. `GET /api/v1/indexers/sites` has the `failure` with its reason, since when, and the end
+  of the wait, and **Test** ends it. `PUT /api/v1/indexers/sites/{id}/enabled` turns one site off:
+  it then gets no call. Migration 00056 adds the columns.
 - `bloom backup` writes every record of one moment to one file, while Bloom goes on. `bloom
   restore` makes a new database from it, exactly as it was, in SQLite or PostgreSQL, and in the
   same version or a newer one. Everything that was removed after the backup comes back and works
