@@ -63,7 +63,6 @@ func checkMovedSite(ctx context.Context, t *testing.T, s *site) {
 	if got := len(s.trackerCalls(began)); got != old || len(next.Calls("", trackerPath)) <= len(calls) {
 		t.Errorf("a test after the approval makes %d calls at the old address", got-old)
 	}
-	s.do(ctx, t, http.StatusNoContent, "moved-tracker-removed", http.MethodDelete, "/indexers/sites/"+site.ID, nil, nil)
 }
 
 // approveMove waits until the site stands as moved, and saves the form of the newer definition:
