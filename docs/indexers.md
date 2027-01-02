@@ -164,18 +164,23 @@ also before the first download, and work in the same way as the others:
 | HDBits | user name and passkey | name, IMDb ID for movies, TVDB ID for series, season and episode |
 | FileList | user name and passkey | name, IMDb ID, season and episode |
 | PassThePopcorn | API user and API key | name, IMDb ID. It has movies only |
+| GazelleGames | API key with the rights User and Torrents | name. It has games, and some music and books |
+| Orpheus | API key | name. It has music, and some programs and books |
+| Redacted | API key | name. It has music, and some programs and books |
 
-These sites do not publish how their interface works. Bloom follows what other public programs do, and was not
-tried at the sites themselves. So look at the first results. In summer, the dates of FileList can be an hour
-off. Nothing public says what FileList and PassThePopcorn answer to a wrong key. HDBits and PassThePopcorn
-can say the same after too many calls and for a wrong
-key. When an answer is not what Bloom expects, it says so, and never shows an empty list instead.
+Most of these sites do not publish how their interface works. Bloom follows what other public programs do,
+and was not tried at the sites themselves. So look at the first results. In summer, the dates of FileList can
+be an hour off. When an answer is not what Bloom expects, it says so, and never shows an empty list instead.
+
+Nothing public says what FileList and PassThePopcorn answer to a wrong key. HDBits and PassThePopcorn can say
+the same after too many calls and for a wrong key.
 
 The files of BroadcastheNet can be at another host than its API. The first file then says which host, and you
-choose whether to allow it.
+choose whether to allow it. For a file of GazelleGames, Bloom first asks the site for the passkey of your
+account. It does not store it. Results of GazelleGames that only lead to another site are skipped.
 
-BroadcastheNet, FileList, and PassThePopcorn allow about 150 calls in an hour. Bloom has no limit for an hour. It makes a call only
-for a search, a file, a test, and its check after 15 quiet minutes.
+BroadcastheNet, FileList, and PassThePopcorn allow about 150 calls in an hour. Bloom has no limit for an hour.
+It makes a call only for a search, a file, a test, and its check after 15 quiet minutes.
 
 A site that you added from a definition goes on with definitions, also when a later version of Bloom knows
 the same site without one. To change over, remove it and add it again.

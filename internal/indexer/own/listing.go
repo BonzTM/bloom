@@ -16,6 +16,8 @@ type listing struct {
 	skipped  map[core.IndexerSkip]int
 	// rows is how many results the site sent, also those that are skipped.
 	rows int
+	// elsewhere is how many of them lead to another place and have no file. That is known.
+	elsewhere int
 }
 
 func newListing() listing { return listing{skipped: map[core.IndexerSkip]int{}} }
@@ -32,13 +34,14 @@ func (l listing) with(found listing) listing {
 	}
 	l.releases = append(l.releases, found.releases...)
 	l.rows += found.rows
+	l.elsewhere += found.elsewhere
 	return l
 }
 
 // known is for the whole answer. When it has results and none is of use, its form is another
 // one than Bloom knows, and an empty list would say that there was nothing to find.
 func (l listing) known() (listing, error) {
-	if l.rows > 0 && len(l.releases) == 0 {
+	if l.rows > 0 && len(l.releases)+l.elsewhere == 0 {
 		return listing{}, errUnknownAnswer
 	}
 	return l, nil
@@ -58,6 +61,8 @@ type row struct {
 	seeders, leechers          string
 	published                  time.Time
 	categories                 []int
+	// elsewhere is for a result that has no file by its nature.
+	elsewhere bool
 }
 
 // read makes the results of rows. One that cannot be used is skipped with the reason.
@@ -70,8 +75,12 @@ func read[T any](raw []json.RawMessage, convert func(T) row) listing {
 			found.skipped[core.IndexerSkipUnreadable]++
 			continue
 		}
-		release, skip := convert(fields).release()
+		made := convert(fields)
+		release, skip := made.release()
 		if skip != "" {
+			if made.elsewhere {
+				found.elsewhere++
+			}
 			found.skipped[skip]++
 			continue
 		}

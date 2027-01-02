@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,6 +31,9 @@ type speaker struct {
 	search func(a account, query core.IndexerQuery) []request
 	// read finds the results in a good answer. It runs within the limits for an answer.
 	read func(a account, data []byte) (listing, error)
+	// ticket is for a site that wants something more in the address of a file than the operator
+	// enters. Bloom asks for it before each file, and does not keep it.
+	ticket *ticket
 	// file builds the request for the link of a result, and adds the login where the site wants
 	// it there. A link that Bloom builds has no secret in it. One that the site names, as
 	// BroadcastheNet does, can have one that Bloom does not know, so each link is a SecretText.
@@ -42,11 +46,19 @@ type speaker struct {
 	refuses map[int]core.IndexerErrorKind
 }
 
+// ticket is one more credential, which the site tells an account.
+type ticket struct {
+	ask  func(a account) request
+	read func(data []byte) (string, error)
+}
+
 // account is the site as its operator entered it.
 type account struct {
 	address string
 	values  map[string]string
 	about   definition.Site
+	// ticket is there only for a file.
+	ticket string
 }
 
 // at returns an address of the site.
@@ -104,6 +116,7 @@ type Client struct {
 	reader  *definition.Reader
 	clock   core.Clock
 	guard   *outbound.Client
+	policy  outbound.Policy
 	gap     time.Duration
 }
 
@@ -123,14 +136,15 @@ func New(config Config) (*Client, error) {
 			secrets = append(secrets, core.NewSecretText(secret))
 		}
 	}
-	guard, err := outbound.New(outbound.Policy{
+	policy := outbound.Policy{
 		Address: config.Address, Hosts: config.Hosts, Secrets: secrets, Redirects: maxRedirects,
 		Admit: config.Admit, Resolver: config.Resolver, Dialer: config.Dialer,
-	})
+	}
+	guard, err := outbound.New(policy)
 	if err != nil {
 		return nil, fmt.Errorf("site address: %w", err)
 	}
-	return &Client{account: a, speaks: one.speaks, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard, gap: config.CallGap}, nil
+	return &Client{account: a, speaks: one.speaks, admit: config.Admit, reader: config.Reader, clock: config.Clock, guard: guard, policy: policy, gap: config.CallGap}, nil
 }
 
 // HoldsSecret reports whether a text has a credential of the site in it.
@@ -169,8 +183,16 @@ func (c *Client) Search(ctx context.Context, query core.IndexerQuery) (core.Inde
 	return results, nil
 }
 
-func (c *Client) ask(ctx context.Context, one request, maxBytes int64) (listing, int64, error) {
-	const operation = "search"
+func (c *Client) ask(ctx context.Context, one request, maxBytes int64) (found listing, size int64, err error) {
+	size, err = c.askJSON(ctx, "search", one, maxBytes, func(data []byte) (readErr error) {
+		found, readErr = c.speaks.read(c.account, data)
+		return readErr
+	})
+	return found, size, err
+}
+
+// askJSON makes one call, and lets read look at a good answer within the limits.
+func (c *Client) askJSON(ctx context.Context, operation string, one request, maxBytes int64, read func(data []byte) error) (int64, error) {
 	done := func() {}
 	defer func() { done() }()
 	response, err := c.send(ctx, one, maxBytes, func(ctx context.Context, body io.Reader) (data []byte, err error) {
@@ -178,23 +200,19 @@ func (c *Client) ask(ctx context.Context, one request, maxBytes int64) (listing,
 		return data, err
 	})
 	if err != nil {
-		return listing{}, 0, reply.GuardFailure(operation, err)
+		return 0, reply.GuardFailure(operation, err)
 	}
 	if kind := c.kindOf(response.Status, reply.StatusKind); kind != "" {
-		return listing{}, 0, reply.Refused(operation, kind, response.Header, c.clock.Now())
+		return 0, reply.Refused(operation, kind, response.Header, c.clock.Now())
 	}
-	var found listing
-	err = c.reader.ReadJSON(ctx, response.Body, func() (readErr error) {
-		found, readErr = c.speaks.read(c.account, response.Body)
-		return readErr
-	})
+	err = c.reader.ReadJSON(ctx, response.Body, func() error { return read(response.Body) })
 	if ctx.Err() != nil {
-		return listing{}, 0, context.Cause(ctx)
+		return 0, context.Cause(ctx)
 	}
 	if err != nil {
-		return listing{}, 0, reply.Refused(operation, kindOfReading(err), response.Header, c.clock.Now())
+		return 0, reply.Refused(operation, kindOfReading(err), response.Header, c.clock.Now())
 	}
-	return found, int64(len(response.Body)), nil
+	return int64(len(response.Body)), nil
 }
 
 func (c *Client) kindOf(status int, usual func(int) core.IndexerErrorKind) core.IndexerErrorKind {
@@ -245,25 +263,56 @@ func (c *Client) collect(results *core.IndexerResults, found listing) {
 	}
 }
 
-// Fetch gets the file behind the link of a release.
+const fetchOperation = "fetch"
+
+// Fetch gets the file behind the link of a release. Some sites need a call before it, in the
+// same turn.
 func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerFile, error) {
-	const operation = "fetch"
+	a, guard := c.account, c.guard
+	if c.speaks.ticket != nil {
+		var err error
+		if a.ticket, guard, err = c.getTicket(ctx); err != nil {
+			return core.IndexerFile{}, err
+		}
+		if err = reply.Pause(ctx, c.gap, c.admit); err != nil {
+			return core.IndexerFile{}, err
+		}
+	}
 	one := request{url: link.Reveal()}
 	if c.speaks.file != nil {
-		one = c.speaks.file(c.account, link.Reveal())
+		one = c.speaks.file(a, link.Reveal())
 	}
 	header := http.Header{}
 	if c.speaks.header != nil {
-		header = c.speaks.header(c.account)
+		header = c.speaks.header(a)
 	}
-	response, err := c.guard.Get(ctx, outbound.Request{
+	response, err := guard.Get(ctx, outbound.Request{
 		URL: one.url, Header: header, MaxBytes: outbound.MaxFileBytes, Receive: outbound.ReceiveFile, Uncompressed: true,
 	})
 	if err != nil {
-		return core.IndexerFile{}, reply.GuardFailure(operation, err)
+		return core.IndexerFile{}, reply.GuardFailure(fetchOperation, err)
 	}
 	if kind := c.kindOf(response.Status, reply.FileKind); kind != "" {
-		return core.IndexerFile{}, reply.Refused(operation, kind, response.Header, c.clock.Now())
+		return core.IndexerFile{}, reply.Refused(fetchOperation, kind, response.Header, c.clock.Now())
 	}
-	return reply.File(operation, core.IndexerTorznab, response)
+	return reply.File(fetchOperation, core.IndexerTorznab, response)
+}
+
+// maxTicketBytes limits the answer with a ticket.
+const maxTicketBytes = 1 << 20
+
+// getTicket also returns a guard that keeps the ticket from every other host.
+func (c *Client) getTicket(ctx context.Context) (string, *outbound.Client, error) {
+	var value string
+	_, err := c.askJSON(ctx, fetchOperation, c.speaks.ticket.ask(c.account), maxTicketBytes, func(data []byte) (readErr error) {
+		value, readErr = c.speaks.ticket.read(data)
+		return readErr
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	policy := c.policy
+	policy.Secrets = append(slices.Clone(policy.Secrets), core.NewSecretText(value))
+	guard, err := outbound.New(policy)
+	return value, guard, err
 }
