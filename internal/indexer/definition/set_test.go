@@ -27,7 +27,9 @@ const (
 	// usableSites are those of which no part is missing. It grows with each part of the
 	// format that Bloom learns.
 	usableSites = 529
-	setCommit   = "ed76c8a33982323ed26881b330c68d103a95b83d"
+	// formSites have a login form without a picture.
+	formSites = 84
+	setCommit = "ed76c8a33982323ed26881b330c68d103a95b83d"
 )
 
 // SD-2 as a report: how many definitions of the real set Bloom reads, and why it does
@@ -57,6 +59,15 @@ func TestSD2CountTheRealSet(t *testing.T) {
 		100*float64(len(read))/float64(len(files)), took.Round(time.Millisecond), (after.HeapAlloc-before.HeapAlloc)>>20)
 	for _, name := range slices.SortedFunc(maps.Keys(kinds), func(a, b string) int { return cmp.Or(kinds[b]-kinds[a], cmp.Compare(a, b)) }) {
 		t.Logf("read: %3d %s", kinds[name], name)
+	}
+	forms := 0
+	for name, count := range kinds {
+		if strings.Contains(name, ", form") && !strings.Contains(name, "captcha") {
+			forms += count
+		}
+	}
+	if forms != formSites {
+		t.Errorf("%d sites have a login form, want %d", forms, formSites)
 	}
 	for reason, count := range missing {
 		t.Logf("read: %3d with the reason %q", count, reason)
@@ -162,8 +173,8 @@ func TestSD3EachDateFormOfTheRealSet(t *testing.T) {
 // kind is what a site needs before it works.
 func kind(d *Definition) string {
 	login := "no login"
-	if d.Login != nil && d.Login.Method != "" {
-		login = d.Login.Method
+	if d.Login != nil {
+		login = d.Login.method()
 	}
 	kind := string(d.Search.Answer) + ", " + login
 	if d.Login != nil && d.Login.Captcha != nil {

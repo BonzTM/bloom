@@ -53,6 +53,29 @@ func TestSD3LoginForm(t *testing.T) {
 				`<input name=off value=x disabled><input value=nameless><input type=file name=file><input type=image name=picture><input type=submit name=go value=Login><button name=other value=x>x</button></form>`,
 			"/take.php", "safe=on&way=b&lang=en&zone=UTC&note=hi&go=Login&user=me&pass=s3cret+pass%26word",
 		},
+		"a base of the page": {
+			usualForm, `<base target=_top><base href="/members/"><base href="/other/"><form id=login action=take.php>` + field + `</form>`,
+			"/members/take.php", "user=me&pass=s3cret+pass%26word",
+		},
+		"a base beside the page": {
+			usualForm, `<base href="sub/"><form id=login action=take.php>` + field + `</form>`, "/sub/take.php", "user=me&pass=s3cret+pass%26word",
+		},
+		"a base and no action": {
+			usualForm, `<base href="/members/"><form id=login action="">` + field + `</form>`, "/login.php", "user=me&pass=s3cret+pass%26word",
+		},
+		"a button without a name": {
+			usualForm, `<form id=login action=/take.php>` + field + `<input type=submit value="Sign in"><input type=submit name=reset value=Forget></form>`,
+			"/take.php", "user=me&pass=s3cret+pass%26word",
+		},
+		"hidden fields beside a form in a table": {
+			usualForm, `<form id=top><input name=before value=1></form><table><form id=login action=/take.php><tr><td><input type=hidden name=lang value=en>` + field +
+				`<input type=submit value="Sign in"><input type=submit name=reset value=Forget></form></table>` +
+				`<form id=search><input name=q value=x></form><input name=after value=1>`,
+			"/take.php", "lang=en&user=me&pass=s3cret+pass%26word",
+		},
+		"a form with its own fields takes none beside it": {
+			usualForm, `<form id=login action=/take.php>` + field + `</form><input type=hidden name=beside value=1>`, "/take.php", "user=me&pass=s3cret+pass%26word",
+		},
 		"found by selectors": {
 			"  form: form#login\n  selectors: true\n  inputs: {\"input[type=text]\": \"{{ .Config.username }}\", \"input[type=password]\": \"{{ .Config.password }}\"}\n",
 			`<form id=login action=/take.php><input type=text name=n81><input type=password name=p17></form>`, "/take.php", "n81=me&p17=s3cret+pass%26word",
@@ -110,17 +133,19 @@ func TestSD5FormThatGetsNoPassword(t *testing.T) {
 		want         core.IndexerErrorKind
 		reason, host string
 	}{
-		"no form":              {page: "<p>Are you a person?</p>", want: core.IndexerNoLoginForm},
-		"another form":         {page: "<form id=search><input name=q></form>", want: core.IndexerNoLoginForm},
-		"forbidden":            {status: http.StatusForbidden, page: "no", want: core.IndexerNoLoginForm},
-		"broken":               {status: http.StatusBadGateway, page: "no", want: core.IndexerUnavailable},
-		"an allowed host":      {page: `<form id=login action="http://api.test/take">` + field + `</form>`, want: core.IndexerBlocked, reason: "login_elsewhere", host: "api.test"},
-		"another host":         {page: `<form id=login action="//evil.test/take">` + field + `</form>`, want: core.IndexerBlocked, reason: "login_elsewhere", host: "evil.test"},
-		"another port":         {page: `<form id=login action="http://site.test:81/take">` + field + `</form>`, want: core.IndexerBlocked, reason: "other_port", host: "site.test:81"},
-		"a script as address":  {page: `<form id=login action="javascript:go()">` + field + `</form>`, want: core.IndexerBlocked, reason: "invalid_address"},
-		"a broken address":     {page: `<form id=login action="http://%zz/">` + field + `</form>`, want: core.IndexerNoLoginForm},
-		"thousands of fields":  {page: `<form id=login>` + field + strings.Repeat("<input name=a value=b>", 5000) + `</form>`, want: core.IndexerTooLarge},
-		"one very large field": {page: `<form id=login>` + field + "<input name=a value=" + strings.Repeat("b", 70<<10) + `></form>`, want: core.IndexerTooLarge},
+		"no form":                   {page: "<p>Are you a person?</p>", want: core.IndexerNoLoginForm},
+		"another form":              {page: "<form id=search><input name=q></form>", want: core.IndexerNoLoginForm},
+		"forbidden":                 {status: http.StatusForbidden, page: "no", want: core.IndexerNoLoginForm},
+		"broken":                    {status: http.StatusBadGateway, page: "no", want: core.IndexerUnavailable},
+		"an allowed host":           {page: `<form id=login action="http://api.test/take">` + field + `</form>`, want: core.IndexerBlocked, reason: "login_elsewhere", host: "api.test"},
+		"another host":              {page: `<form id=login action="//evil.test/take">` + field + `</form>`, want: core.IndexerBlocked, reason: "login_elsewhere", host: "evil.test"},
+		"a base at an allowed host": {page: `<base href="http://api.test/"><form id=login action="take">` + field + `</form>`, want: core.IndexerBlocked, reason: "login_elsewhere", host: "api.test"},
+		"a base at another host":    {page: `<base href="//evil.test/a/"><form id=login action="take">` + field + `</form>`, want: core.IndexerBlocked, reason: "login_elsewhere", host: "evil.test"},
+		"another port":              {page: `<form id=login action="http://site.test:81/take">` + field + `</form>`, want: core.IndexerBlocked, reason: "other_port", host: "site.test:81"},
+		"a script as address":       {page: `<form id=login action="javascript:go()">` + field + `</form>`, want: core.IndexerBlocked, reason: "invalid_address"},
+		"a broken address":          {page: `<form id=login action="http://%zz/">` + field + `</form>`, want: core.IndexerNoLoginForm},
+		"thousands of fields":       {page: `<form id=login>` + field + strings.Repeat("<input name=a value=b>", 5000) + `</form>`, want: core.IndexerTooLarge},
+		"one very large field":      {page: `<form id=login>` + field + "<input name=a value=" + strings.Repeat("b", 70<<10) + `></form>`, want: core.IndexerTooLarge},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

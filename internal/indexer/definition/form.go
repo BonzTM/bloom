@@ -28,6 +28,8 @@ var ErrNoForm = errors.New("the page does not have the login form")
 type Form struct {
 	// Action is where the page sends the form. It can be relative, or empty for the page itself.
 	Action string
+	// Base is where a relative action starts, when the page says so. It can be relative too.
+	Base   string
 	Fields []FormField
 }
 
@@ -74,7 +76,7 @@ func (r *Reader) ReadForm(ctx context.Context, d *Definition, run Run, page []by
 		if findErr != nil {
 			return findErr
 		}
-		form = Form{Action: attribute(place, "action"), Fields: entriesOf(place)}
+		form = Form{Action: attribute(place, "action"), Base: baseOf(root.node), Fields: entriesOf(fieldsOf(root.node, place))}
 		if form.tooLarge() {
 			return ErrTooMuchOutput
 		}
@@ -146,46 +148,100 @@ func (a *answerReader) fillIn(ctx context.Context, page xmlElement, place *html.
 	return nil
 }
 
+// fieldsOf are the elements that can be a field of this form. Old pages have the form in a table,
+// where a browser ends it at once, and takes what follows as its fields. So for a form without
+// any, the ones up to the next form belong to it.
+func fieldsOf(page, form *html.Node) []*html.Node {
+	var own, beside []*html.Node
+	for node := range form.Descendants() {
+		if isField(node) {
+			own = append(own, node)
+		}
+	}
+	if len(own) > 0 {
+		return own
+	}
+	isAfter := false
+	for node := range page.Descendants() {
+		switch {
+		case node == form:
+			isAfter = true
+		case isAfter && node.Type == html.ElementNode && node.Data == "form":
+			return beside
+		case isAfter && isField(node):
+			beside = append(beside, node)
+		}
+	}
+	return beside
+}
+
+func isField(node *html.Node) bool {
+	return node.Type == html.ElementNode && slices.Contains([]string{"input", "button", "textarea", "select"}, node.Data)
+}
+
+func isSubmit(node *html.Node) bool {
+	kind := strings.ToLower(attribute(node, "type"))
+	return kind == "submit" && (node.Data == "input" || node.Data == "button") || node.Data == "button" && kind == ""
+}
+
+// baseOf is the address of the first <base> that has one.
+func baseOf(page *html.Node) string {
+	for node := range page.Descendants() {
+		if node.Type == html.ElementNode && node.Data == "base" && has(node, "href") {
+			return strings.TrimSpace(attribute(node, "href"))
+		}
+	}
+	return ""
+}
+
 // entriesOf are the fields that a browser sends after a click on the first button: see
 // "constructing the entry list" in the HTML standard.
-func entriesOf(form *html.Node) []FormField {
+func entriesOf(fields []*html.Node) []FormField {
 	var entries []FormField
 	clicked := false
-	for node := range form.Descendants() {
-		name := attribute(node, "name")
-		if node.Type != html.ElementNode || name == "" || has(node, "disabled") || len(entries) > maxFormFields {
+	for _, node := range fields {
+		if has(node, "disabled") || len(entries) > maxFormFields {
 			continue
 		}
-		switch node.Data {
-		case "input", "button":
-			kind := strings.ToLower(attribute(node, "type"))
-			value := attribute(node, "value")
-			switch {
-			case kind == "checkbox" || kind == "radio":
-				if !has(node, "checked") {
-					continue
-				}
-				if !has(node, "value") {
-					value = "on"
-				}
-			case kind == "submit" || node.Data == "button" && kind == "":
-				if clicked {
-					continue
-				}
-				clicked = true
-			case kind == "button" || kind == "reset" || kind == "image" || kind == "file" || node.Data == "button":
+		name := attribute(node, "name")
+		if isSubmit(node) {
+			isFirst := !clicked
+			if clicked = true; !isFirst {
 				continue
 			}
+		}
+		if name == "" {
+			continue // A button without a name was clicked all the same.
+		}
+		if value, ok := valueOf(node); ok {
 			entries = append(entries, FormField{name, value})
-		case "textarea":
-			entries = append(entries, FormField{name, textOf(node)})
-		case "select":
-			if value, ok := chosen(node); ok {
-				entries = append(entries, FormField{name, value})
-			}
 		}
 	}
 	return entries
+}
+
+// valueOf is what a browser sends for a field, or false when it sends none.
+func valueOf(node *html.Node) (value string, ok bool) {
+	switch node.Data {
+	case "textarea":
+		return textOf(node), true
+	case "select":
+		return chosen(node)
+	}
+	value = attribute(node, "value")
+	if isSubmit(node) {
+		return value, true
+	}
+	switch strings.ToLower(attribute(node, "type")) {
+	case "checkbox", "radio":
+		if !has(node, "value") {
+			value = "on"
+		}
+		return value, has(node, "checked")
+	case "button", "reset", "image", "file":
+		return "", false
+	}
+	return value, node.Data == "input"
 }
 
 // chosen is the option that the page has chosen, or the first one.
@@ -268,6 +324,11 @@ func (s Site) formAddress(ctx context.Context, run Run, form Form, page string) 
 	action, err := url.Parse(strings.TrimSpace(form.Action))
 	if err != nil {
 		return "", ErrNoForm
+	}
+	// The base of the page is for an action, and not for a form without one. It can lead to
+	// another host: who sends the form looks at the whole address.
+	if start, baseErr := url.Parse(form.Base); baseErr == nil && action.String() != "" {
+		base = base.ResolveReference(start)
 	}
 	return base.ResolveReference(action).String(), nil
 }
