@@ -29,10 +29,19 @@ const (
 	// reasonEmpty: the site answers with the new definition, and Bloom finds nothing in it. With
 	// the old one it does.
 	reasonEmpty = "empty"
+	// reasonSignedOut: the site has forgotten the account. A try never sends a password, so it
+	// waits until the copy has signed in.
+	reasonSignedOut = "signed_out"
+	// reasonLoginNotFound: with the new definition, Bloom does not see that it is signed in. With
+	// the old one it does.
+	reasonLoginNotFound = "login_not_found"
 )
 
 // errFoundNothing is the cause of reasonEmpty.
 var errFoundNothing = errors.New("the new definition finds nothing where the old one does")
+
+// errLoginNotFound is the cause of reasonLoginNotFound.
+var errLoginNotFound = errors.New("the new definition does not find the login that the old one finds")
 
 // errNoSecondOpinion: the new definition finds nothing, and the old one could not say whether
 // that is right.
@@ -212,7 +221,7 @@ func carried(stored core.IndexerSiteRecord, have credentials, file core.SiteDefi
 		}
 	}
 	used.Format, used.Delay = file.Format, read.RequestDelay
-	used.SecretNames = slices.Sorted(maps.Keys(have.secrets))
+	used.SecretNames = have.names()
 	site := stored.IndexerSite
 	site.Definition = &used
 	return candidate{site: site, entered: have}, fits
@@ -236,6 +245,10 @@ func (s *Service) try(ctx context.Context, stored core.IndexerSiteRecord, next c
 		return context.Cause(ctx)
 	case errors.Is(err, errNoSecondOpinion):
 		update = s.later(update, reasonEmpty, err)
+	case kindOf(err) == core.IndexerSignedOut:
+		update = s.later(update, reasonSignedOut, err)
+	case errors.Is(err, errLoginNotFound):
+		update.State, update.Tries, update.Reason = core.DefinitionBroken, 0, reasonLoginNotFound
 	case errors.Is(err, errFoundNothing):
 		update.State, update.Tries, update.Reason = core.DefinitionBroken, 0, reasonEmpty
 	case !isCalled && (waits || errors.Is(err, core.ErrIndexerBusy)):
@@ -321,10 +334,7 @@ func (s *Service) tryCalls(ctx context.Context, stored core.IndexerSiteRecord, n
 	}
 	// The calls go on with the session of the site, as every other call. A refusal can be the
 	// fault of the new definition, so it does not end that session.
-	if keeper, ok := keeperOf(client); ok {
-		keeper.StayInSession()
-		client = s.withSession(client, stored.IndexerSite)
-	}
+	client = s.withSessionOfTry(client, stored.IndexerSite)
 	// The gap is the one of the new definition.
 	takes := stored.IndexerSite
 	takes.Definition = next.site.Definition
@@ -337,7 +347,10 @@ func (s *Service) tryCalls(ctx context.Context, stored core.IndexerSiteRecord, n
 			return call(ctx)
 		})
 	}
-	offered, results, err := ask(limited, client, take)
+	offered, results, err := s.ask(limited, client, take, nil)
+	if kindOf(err) == core.IndexerSignedOut {
+		err = s.whoseLogin(limited, stored, take, err)
+	}
 	if err == nil {
 		err = rightProtocol(results, next.site.Protocol)
 	}
@@ -349,6 +362,27 @@ func (s *Service) tryCalls(ctx context.Context, stored core.IndexerSiteRecord, n
 		err = &core.IndexerError{Operation: "update", Kind: core.IndexerTimeout, Err: context.DeadlineExceeded}
 	}
 	return offered, isCalled, err
+}
+
+// whoseLogin is for a try that the site took for a guest. Only when the copy finds the account at
+// the same moment, that is the fault of the new definition.
+func (s *Service) whoseLogin(ctx context.Context, stored core.IndexerSiteRecord, take turn, signedOut error) error {
+	client, _, err := s.storedClient(stored)
+	if err != nil {
+		return err
+	}
+	looker, looks := lookerOf(client)
+	if !looks {
+		return signedOut
+	}
+	err = take(ctx, func(ctx context.Context) error {
+		_, lookErr := looker.LookAtLogin(ctx)
+		return lookErr
+	})
+	if err == nil {
+		return errLoginNotFound
+	}
+	return err
 }
 
 // secondOpinion asks with the copy of the site. It returns nil only when the copy finds nothing

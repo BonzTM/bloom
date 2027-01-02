@@ -128,6 +128,9 @@ type credentials struct {
 	// of the definition.
 	secrets map[string]core.SecretText
 	content []byte
+	// once are the codes of an app that somebody entered now. They are never stored. What is
+	// stored is an empty secret with that name, so that Bloom knows that the login needs one.
+	once map[string]core.SecretText
 }
 
 // sealed is the text to encrypt. It is empty for a site with an API and without a key. One
@@ -137,6 +140,11 @@ func (c credentials) sealed() ([]byte, error) {
 		return []byte(c.key.Reveal()), nil
 	}
 	return json.Marshal(c.revealed())
+}
+
+// names are the stored secrets. The mark of a code that was used is none.
+func (c credentials) names() []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(c.secrets)), func(name string) bool { return c.secrets[name] == (core.SecretText{}) })
 }
 
 func (c credentials) revealed() map[string]string {
@@ -263,7 +271,7 @@ func (s *Service) redefined(ctx context.Context, stored core.IndexerSiteRecord, 
 	next, entered, err := enter(next, have, read, settings.Values)
 	connects := next.Address != stored.Address || !maps.Equal(next.Definition.Settings, stored.Definition.Settings) ||
 		!maps.Equal(entered.secrets, have.secrets) || !slices.Equal(next.Definition.SecretNames, stored.Definition.SecretNames) ||
-		opensRefusedHost(stored.IndexerSite, next)
+		opensRefusedHost(stored.IndexerSite, next) || len(entered.once) > 0
 	if err == nil && (connects || !slices.Equal(next.Hosts, stored.Hosts)) {
 		next.Definition.Update = core.DefinitionUpdate{} // A newer definition can work now.
 	}
@@ -401,6 +409,7 @@ func enter(site core.IndexerSite, have credentials, read *definition.Definition,
 	if used.Settings == nil {
 		used.Settings = map[string]string{}
 	}
+	have.once = map[string]core.SecretText{}
 	if have.secrets == nil {
 		have.secrets = map[string]core.SecretText{}
 	}
@@ -414,6 +423,9 @@ func enter(site core.IndexerSite, have credentials, read *definition.Definition,
 		switch {
 		case secret && value == nil:
 			delete(have.secrets, name)
+		case secret && *value != "" && setting.OneTime():
+			have.secrets[name] = core.SecretText{}
+			have.once[name] = core.NewSecretText(*value)
 		case secret && *value != "":
 			have.secrets[name] = core.NewSecretText(*value)
 		case secret:
@@ -423,9 +435,21 @@ func enter(site core.IndexerSite, have credentials, read *definition.Definition,
 			used.Settings[name] = *value
 		}
 	}
-	used.SecretNames = slices.Sorted(maps.Keys(have.secrets))
+	if len(have.once) == 0 && entersLasting(read, values) {
+		maps.DeleteFunc(have.secrets, func(_ string, secret core.SecretText) bool { return secret == (core.SecretText{}) })
+	}
+	used.SecretNames = have.names()
 	site.Definition = &used
 	return site, have, nil
+}
+
+// entersLasting tells that somebody has entered a password. Without a code beside it, the account
+// has no app any more.
+func entersLasting(read *definition.Definition, values map[string]*string) bool {
+	return slices.ContainsFunc(read.Settings, func(setting definition.Setting) bool {
+		value := values[setting.Name]
+		return value != nil && *value != "" && setting.Secret() && !setting.OneTime()
+	})
 }
 
 func validSetting(setting definition.Setting, value string) bool {

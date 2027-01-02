@@ -94,6 +94,11 @@ curl -sS -b bloom.cookies -X POST -H 'Content-Type: application/json' \
   another address or key, is then `409` with `indexer_site_off`.
 - `409` with `indexer_site_busy` means that other calls to the site took the whole time. The site was
   not asked. Try again.
+- `409` with `login_was_refused` means that the site has refused this name and password before, so Bloom
+  sends nothing. With `?confirm_login=true` for a test, or `"confirm_login":true` for a change, they go out once
+  more, at most three times in 24 hours without a success. After that, the reason is `login_paused`, and `until` says
+  when they can again. Another name or password goes out at once.
+- `409` with `indexer_signed_in_again` means that signing in took the whole time. Try again in a minute.
 
 Bloom keeps to the daily limits, and calls each site once after 15 minutes without another call.
 

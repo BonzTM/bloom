@@ -51,6 +51,14 @@ var definitionChecks = []indexerCheck{
 	{"definition-secrets", checkDefinitionSecrets},
 }
 
+// loginChecks have an installation of their own, because they wait for the end of claims.
+var loginChecks = []indexerCheck{
+	{"module-on", turnIndexersOn},
+	{"password-site", checkPasswordSite},
+	{"refused-password", checkRefusedPassword},
+	{"password-cut-off", checkPasswordCutOff},
+}
+
 func TestIndexers(t *testing.T) {
 	if *older != "" {
 		return // TestUpgrade is the one that runs.
@@ -59,6 +67,7 @@ func TestIndexers(t *testing.T) {
 	for engine := range strings.SplitSeq(*engines, ",") {
 		t.Run(engine, func(t *testing.T) { runIndexerChecks(t, engine, engine+"-indexers", indexerChecks) })
 		t.Run(engine+"-definitions", func(t *testing.T) { runIndexerChecks(t, engine, engine+"-indexer-definitions", definitionChecks) })
+		t.Run(engine+"-logins", func(t *testing.T) { runIndexerChecks(t, engine, engine+"-indexer-logins", loginChecks) })
 	}
 }
 

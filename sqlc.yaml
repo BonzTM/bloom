@@ -40,6 +40,7 @@ sql:
       - internal/db/queries/indexer_helper.sql
       - internal/db/queries/alerts.sql
       - internal/db/queries/indexer_site_uses.sql
+      - internal/db/queries/indexer_site_logins.sql
       - internal/db/queries/indexer_site_sessions.sql
       - internal/db/queries/release_searches.sql
       - internal/db/queries/notifications.sql
@@ -115,6 +116,7 @@ sql:
       - internal/db/queries/indexer_helper.sql
       - internal/db/queries/alerts.sql
       - internal/db/queries/indexer_site_uses.sql
+      - internal/db/queries/indexer_site_logins.sql
       - internal/db/queries/indexer_site_sessions.sql
       - internal/db/queries/release_searches.sql
       - internal/db/queries/notifications.sql

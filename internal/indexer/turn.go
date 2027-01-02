@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -34,7 +35,11 @@ func (s *Service) turnOf(site core.IndexerSite, overWaits bool) turn {
 }
 
 // turnWish is what is special about a turn.
-type turnWish struct{ overWaits, isTry bool }
+type turnWish struct {
+	overWaits, isTry bool
+	// lease is for a call that can take almost as long. Without it, callLease counts.
+	lease time.Duration
+}
 
 // turnOfTry is for the calls of a try of another definition. Each later one leaves the first
 // chance to whoever else waits for the site.
@@ -73,7 +78,7 @@ func (s *Service) turnFor(site core.IndexerSite, wish turnWish) turn {
 // overWaits, a site that waits after a failure is an *IndexerPauseError.
 func (s *Service) waitForTurn(ctx context.Context, site core.IndexerSite, wish turnWish) (core.IndexerCallClaim, error) {
 	for {
-		claim := s.newClaim(site)
+		claim := s.newClaim(site, cmp.Or(wish.lease, callLease))
 		claim.QuietSince, claim.WaitsUntil = claim.At, claim.At
 		claim.IsTry = wish.isTry
 		if wish.overWaits {
@@ -108,9 +113,9 @@ func (s *Service) turnOfNew(gap time.Duration) turn {
 	}
 }
 
-func (s *Service) newClaim(site core.IndexerSite) core.IndexerCallClaim {
+func (s *Service) newClaim(site core.IndexerSite, lease time.Duration) core.IndexerCallClaim {
 	now := s.now()
-	return core.IndexerCallClaim{SiteID: site.ID, Connection: site.Connection, Gap: site.CallGap(), At: now, Until: core.NormalizeTime(now.Add(callLease))}
+	return core.IndexerCallClaim{SiteID: site.ID, Connection: site.Connection, Gap: site.CallGap(), At: now, Until: core.NormalizeTime(now.Add(lease))}
 }
 
 // callClaimed asks the gate, makes the call, and lets the next one follow after the gap.

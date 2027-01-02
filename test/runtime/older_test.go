@@ -53,6 +53,17 @@ func olderHas(t *testing.T, path string) bool {
 	return slices.ContainsFunc(olderRoutes(t), func(route [2]string) bool { return route[1] == path })
 }
 
+// olderSignsIn tells whether the older version sends a name and a password to a site. It has no
+// route of its own for that.
+func olderSignsIn(t *testing.T) bool {
+	t.Helper()
+	contract, err := os.ReadFile(*routes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.Contains(contract, []byte("login_was_refused"))
+}
+
 // keepsSessions tells whether the running version stores what a site changes in a cookie.
 // No route shows it, so the table does.
 func (s *site) keepsSessions(ctx context.Context, t *testing.T) bool {
@@ -86,5 +97,41 @@ func checkStoredSession(ctx context.Context, t *testing.T, s *site, state *upgra
 	s.do(ctx, t, http.StatusOK, "session-after-upgrade", http.MethodPost, "/indexers/sites/"+site.ID+"/test", nil, nil)
 	if old := s.indexer.VisitsWithOldCookie(); old != 0 {
 		t.Errorf("%d visits had a cookie that the site had changed", old)
+	}
+}
+
+const oldPasswordSite = "Old site with a password"
+
+// fillRefusedLogin leaves a site where somebody has changed the password. The definitions must
+// be there.
+func (s *site) fillRefusedLogin(ctx context.Context, t *testing.T) {
+	t.Helper()
+	if !olderSignsIn(t) {
+		return
+	}
+	body := s.newDefinedSite(ctx, t, standin.PasswordSiteID, oldPasswordSite, standin.PasswordSitePath)
+	body["settings"] = object{"username": "me", "password": standin.SitePassword}
+	var saved definedSite
+	s.do(ctx, t, http.StatusCreated, "old-password-site", http.MethodPost, "/indexers/sites", body, &saved)
+	s.indexer.EndLogin(otherPassword)
+	if status, refused := s.answer(ctx, t, s.api, http.MethodPost, "/indexers/sites/"+saved.ID+"/test", nil); refused.Reason != "login_refused" {
+		t.Fatalf("the changed password gets %d %+v", status, refused)
+	}
+}
+
+// checkStoredRefusal: a version that forgets the refusal would send the password again, until
+// the site locks the account.
+func checkStoredRefusal(ctx context.Context, t *testing.T, s *site, _ *upgrade) {
+	t.Helper()
+	if !olderSignsIn(t) {
+		t.Log("the older version sends no password")
+		return
+	}
+	site := s.indexerNamed(ctx, t, oldPasswordSite)
+	if status, refused := s.answer(ctx, t, s.api, http.MethodPost, "/indexers/sites/"+site.ID+"/test", nil); status != http.StatusConflict || refused.Code != "login_was_refused" {
+		t.Errorf("a test gets %d %+v", status, refused)
+	}
+	if calls := s.passwordCalls(0); count(calls, signInPage) != 2 {
+		t.Errorf("the site got %q, want the password at the save and once after the change", calls)
 	}
 }

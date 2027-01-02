@@ -15,10 +15,12 @@ const (
 	checkLimit = 30 * time.Second
 	// maxCategories bounds what Bloom keeps of the list of a site.
 	maxCategories = 100
+	// signInCheckLimit is for a check that can have to sign in first.
+	signInCheckLimit = 2 * time.Minute
 )
 
 // CheckLimit is how long a check takes at most.
-func CheckLimit() time.Duration { return checkLimit }
+func CheckLimit() time.Duration { return signInCheckLimit }
 
 // SiteClient calls one site.
 type SiteClient interface {
@@ -44,6 +46,9 @@ func (s *Service) client(site core.IndexerSite, entered credentials, admit func(
 		client, err = s.NewSite(site, entered.key, admit)
 	} else {
 		values := entered.revealed()
+		for name, code := range entered.once {
+			values[name] = code.Reveal()
+		}
 		for name, value := range site.Definition.Settings {
 			values[name], texts["settings."+name] = value, []string{value}
 		}
@@ -77,14 +82,18 @@ func (s *Service) admitTo(site core.IndexerSite) func(context.Context) error {
 
 // check proves that the site works with its key. Most sites tell what they offer
 // without one, so only the search shows a wrong key, and the protocol.
-func (s *Service) check(ctx context.Context, protocol core.IndexerProtocol, client SiteClient, take turn) (core.IndexerCapabilities, error) {
-	limited, cancel := context.WithTimeout(ctx, checkLimit)
+func (s *Service) check(ctx context.Context, protocol core.IndexerProtocol, client SiteClient, take turn, signIn func(context.Context) error) (core.IndexerCapabilities, error) {
+	limit := checkLimit
+	if signIn != nil {
+		limit = signInCheckLimit
+	}
+	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	offered, results, err := ask(limited, client, take)
+	offered, results, err := s.ask(limited, client, take, signIn)
 	switch {
 	case ctx.Err() != nil:
 		return core.IndexerCapabilities{}, context.Cause(ctx)
-	case errors.Is(err, core.ErrIndexerBusy):
+	case errors.Is(err, core.ErrIndexerBusy) || errors.Is(err, core.ErrIndexerSignedInAgain):
 		return core.IndexerCapabilities{}, err
 	case limited.Err() != nil:
 		return core.IndexerCapabilities{}, &core.IndexerError{Operation: "check", Kind: core.IndexerTimeout, Err: context.DeadlineExceeded}
@@ -104,8 +113,8 @@ func rightProtocol(results core.IndexerResults, protocol core.IndexerProtocol) e
 }
 
 // ask makes the two calls of a check.
-func ask(ctx context.Context, client SiteClient, take turn) (core.IndexerCapabilities, core.IndexerResults, error) {
-	offered, err := capabilities(ctx, client, take)
+func (s *Service) ask(ctx context.Context, client SiteClient, take turn, signIn func(context.Context) error) (core.IndexerCapabilities, core.IndexerResults, error) {
+	offered, signedIn, err := s.capabilitiesSignedIn(ctx, client, take, signIn)
 	if err != nil {
 		return core.IndexerCapabilities{}, core.IndexerResults{}, err
 	}
@@ -115,11 +124,38 @@ func ask(ctx context.Context, client SiteClient, take turn) (core.IndexerCapabil
 		results, callErr = client.Search(ctx, core.IndexerQuery{Mode: anyMode(offered)})
 		return callErr
 	}
-	if err = take(ctx, search); kindOf(err) == core.IndexerNeedsCookie {
+	err = take(ctx, search)
+	switch {
+	case kindOf(err) == core.IndexerNeedsCookie && !asksToWait(err):
 		// The first call was a look already, and another one would not fit into the time.
 		err = take(ctx, afterBeginAgain(client, err, search))
+	case kindOf(err) == core.IndexerSignedOut && !signedIn && signIn != nil && !asksToWait(err):
+		// The session has ended since the first call.
+		if err = signIn(ctx); err == nil {
+			signedIn, err = true, take(ctx, search)
+		}
 	}
-	return offered, results, err
+	if signedIn {
+		err = unclearAfterSignIn(err)
+	}
+	return offered, results, waitInstead(err)
+}
+
+// capabilitiesSignedIn signs in when the site does not know the account. That ends with a look
+// at the login, so the site is not asked again what it offers. signedIn says whether it did.
+func (s *Service) capabilitiesSignedIn(ctx context.Context, client SiteClient, take turn, signIn func(context.Context) error) (offered core.IndexerCapabilities, signedIn bool, err error) {
+	offered, err = capabilities(ctx, client, take)
+	if err = waitInstead(err); kindOf(err) != core.IndexerSignedOut || signIn == nil {
+		return offered, false, err
+	}
+	signs, ok := signerOf(client)
+	if !ok {
+		return offered, false, err
+	}
+	if err = signIn(ctx); err != nil {
+		return core.IndexerCapabilities{}, false, err
+	}
+	return bounded(signs.Offers()), true, nil
 }
 
 // capabilities is the first call of a check. A definition without a page for the look makes a
@@ -132,16 +168,20 @@ func capabilities(ctx context.Context, client SiteClient, take turn) (core.Index
 		return callErr
 	}
 	err := take(ctx, call)
-	if _, looks := lookerOf(client); !looks && kindOf(err) == core.IndexerNeedsCookie {
+	if _, looks := lookerOf(client); !looks && kindOf(err) == core.IndexerNeedsCookie && !asksToWait(err) {
 		err = take(ctx, afterBeginAgain(client, err, call))
 	}
 	if err != nil {
 		return core.IndexerCapabilities{}, err
 	}
+	return bounded(offered), nil
+}
+
+func bounded(offered core.IndexerCapabilities) core.IndexerCapabilities {
 	slices.Sort(offered.Categories)
 	offered.Categories = slices.Compact(offered.Categories)
 	offered.Categories = offered.Categories[:min(len(offered.Categories), maxCategories)]
-	return offered, nil
+	return offered
 }
 
 // anyMode prefers the search for a text, because without one it lists what is new.

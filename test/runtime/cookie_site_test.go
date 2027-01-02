@@ -166,6 +166,27 @@ func checkRotatingCookie(ctx context.Context, t *testing.T, s *site) {
 	if err := errors.Join(s.bloom.Stop(), s.bloom.Start(ctx, *binary)); err != nil {
 		t.Fatal(err)
 	}
+	beside, stop := s.secondProcess(ctx, t)
+	defer stop()
+	s.do(ctx, t, http.StatusOK, "rotating-test", http.MethodPost, "/indexers/sites/"+saved.ID+"/test", nil, nil)
+	began := len(s.indexer.Calls("", standin.RotatingCookiePath))
+	clients := []*harness.Client{s.api, beside, s.api}
+	states := s.searchAtOnce(ctx, t, "Rotating", clients...)
+	for index, state := range states {
+		if state != "site done" {
+			t.Errorf("search %d ended with %q", index, state)
+		}
+	}
+	if calls, old := len(s.indexer.Calls("", standin.RotatingCookiePath))-began, s.indexer.VisitsWithOldCookie(); calls != len(states) || old != 0 {
+		t.Errorf("%d calls for %d searches, and %d visits with an old cookie in all", calls, len(states), old)
+	}
+	s.cookieStaysInside(ctx, t)
+	s.do(ctx, t, http.StatusNoContent, "rotating-removed", http.MethodDelete, "/indexers/sites/"+saved.ID, nil, nil)
+}
+
+// secondProcess starts one more process on the same database, and signs in there.
+func (s *site) secondProcess(ctx context.Context, t *testing.T) (*harness.Client, func()) {
+	t.Helper()
 	second, err := s.bloom.Beside(ctx, s.database)
 	if err != nil {
 		t.Fatal(err)
@@ -173,40 +194,44 @@ func checkRotatingCookie(ctx context.Context, t *testing.T, s *site) {
 	if err = second.Start(ctx, *binary); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	stop := func() {
 		if stopErr := second.Stop(); stopErr != nil {
 			t.Error(stopErr)
 		}
-	}()
+	}
 	time.Sleep(3 * time.Second) // until the second process works for the module
-	beside, err := second.SignIn(ctx, "admin", harness.OwnerPassword)
+	client, err := second.SignIn(ctx, "admin", harness.OwnerPassword)
 	if err != nil {
+		stop()
 		t.Fatal(err)
 	}
-	s.do(ctx, t, http.StatusOK, "rotating-test", http.MethodPost, "/indexers/sites/"+saved.ID+"/test", nil, nil)
-	began := len(s.indexer.Calls("", standin.RotatingCookiePath))
-	clients := []*harness.Client{s.api, beside, s.api}
-	searches := make([]releaseSearch, len(clients))
+	return client, stop
+}
+
+// searchAtOnce starts one search for each client, and returns what each says about a site
+// that has a result.
+func (s *site) searchAtOnce(ctx context.Context, t *testing.T, name string, clients ...*harness.Client) []string {
+	t.Helper()
+	searches, states := make([]releaseSearch, len(clients)), make([]string, len(clients))
 	for index, client := range clients {
-		if err := client.Expect(ctx, http.StatusAccepted, "rotating-search", http.MethodPost, "/indexers/searches", object{"kind": "text", "text": "a"}, &searches[index]); err != nil {
+		if err := client.Expect(ctx, http.StatusAccepted, "together-search", http.MethodPost, "/indexers/searches", object{"kind": "text", "text": "a"}, &searches[index]); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for index := range searches {
-		s.wait(ctx, t, shortPass, "the searches with a new cookie each are finished", func(ctx context.Context) error {
-			err := clients[index].Expect(ctx, http.StatusOK, "rotating-state", http.MethodGet, "/indexers/searches/"+searches[index].ID, nil, &searches[index])
+		s.wait(ctx, t, shortPass, "the searches at the same time are finished", func(ctx context.Context) error {
+			err := clients[index].Expect(ctx, http.StatusOK, "together-state", http.MethodGet, "/indexers/searches/"+searches[index].ID, nil, &searches[index])
 			if err == nil && !searches[index].Finished {
 				err = errors.New("not yet")
 			}
 			return err
 		})
-		if state := searches[index].state("Rotating"); state != "site done" {
-			t.Errorf("search %d ended with %q", index, state)
+		states[index] = searches[index].state(name)
+		for _, one := range searches[index].Sites {
+			if one.Name == name && one.State == "done" && one.Found == 0 {
+				states[index] += " without a result"
+			}
 		}
 	}
-	if calls, old := len(s.indexer.Calls("", standin.RotatingCookiePath))-began, s.indexer.VisitsWithOldCookie(); calls != len(searches) || old != 0 {
-		t.Errorf("%d calls for %d searches, and %d visits with an old cookie in all", calls, len(searches), old)
-	}
-	s.cookieStaysInside(ctx, t)
-	s.do(ctx, t, http.StatusNoContent, "rotating-removed", http.MethodDelete, "/indexers/sites/"+saved.ID, nil, nil)
+	return states
 }

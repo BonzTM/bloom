@@ -26,6 +26,7 @@ type Store interface {
 	core.IndexerSiteUses
 	core.IndexerSiteUpdates
 	core.IndexerSessions
+	core.IndexerLogins
 }
 
 type credentialCipher interface {
@@ -51,7 +52,11 @@ type Dependencies struct {
 }
 
 // Service manages the sites. Every call to one goes through the gate of the module.
-type Service struct{ Dependencies }
+type Service struct {
+	Dependencies
+
+	signIns chan signInJob
+}
 
 // NewService validates the dependencies.
 func NewService(deps Dependencies) (*Service, error) {
@@ -59,7 +64,7 @@ func NewService(deps Dependencies) (*Service, error) {
 		deps.Definitions == nil || deps.NewDefinitionSite == nil {
 		return nil, errors.New("indexer service: all dependencies are required")
 	}
-	return &Service{deps}, nil
+	return &Service{Dependencies: deps, signIns: make(chan signInJob)}, nil
 }
 
 // Settings are what an operator enters for a site.
@@ -78,6 +83,8 @@ type Settings struct {
 	DefinitionChecksum string
 	// Values are the changed settings of such a site by their names. Nil takes one away.
 	Values map[string]*string
+	// ConfirmLogin sends a name and a password again that the site has refused.
+	ConfirmLogin bool
 }
 
 // List returns a page of sites in the order of their names.
@@ -109,7 +116,7 @@ func (s *Service) Create(ctx context.Context, settings Settings) (core.IndexerSi
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
-	record, err := s.checked(ctx, site, entered, client, s.turnOfNew(site.CallGap()))
+	record, err := s.checked(ctx, site, entered, client, s.turnOfNew(site.CallGap()), false)
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
@@ -140,9 +147,15 @@ func (s *Service) Update(ctx context.Context, id string, revision int64, setting
 	if err != nil {
 		return core.IndexerSite{}, err
 	}
+	if !connects && entersSecret(stored, settings) {
+		// The same password again is a wish to try it again, when the site has refused it.
+		if connects, err = s.Store.IndexerLoginRefused(ctx, id, stored.Connection); err != nil {
+			return core.IndexerSite{}, err
+		}
+	}
 	var record core.IndexerSiteRecord
 	if connects {
-		record, err = s.reconnected(ctx, stored, site, entered)
+		record, err = s.reconnected(ctx, stored, site, entered, settings.ConfirmLogin)
 	} else if _, err = s.client(site, entered, s.admit); err == nil {
 		record, err = s.sealed(site, entered)
 	}
@@ -185,7 +198,7 @@ func opensRefusedHost(stored, next core.IndexerSite) bool {
 }
 
 // reconnected checks the new connection of a stored site. The old failure ends with it.
-func (s *Service) reconnected(ctx context.Context, stored core.IndexerSiteRecord, next core.IndexerSite, entered credentials) (core.IndexerSiteRecord, error) {
+func (s *Service) reconnected(ctx context.Context, stored core.IndexerSiteRecord, next core.IndexerSite, entered credentials, confirmed bool) (core.IndexerSiteRecord, error) {
 	if stored.Off {
 		return core.IndexerSiteRecord{}, core.ErrIndexerSiteOff
 	}
@@ -193,18 +206,25 @@ func (s *Service) reconnected(ctx context.Context, stored core.IndexerSiteRecord
 	if err != nil {
 		return core.IndexerSiteRecord{}, err
 	}
-	keeps, err := s.keepsSession(stored, next, entered)
+	keeps, err := s.keepsSession(ctx, stored, next, entered, client)
 	if err != nil {
 		return core.IndexerSiteRecord{}, err
 	}
+	lease := callLease
+	if _, signs := signerOf(client); signs {
+		lease = signInLease
+	}
 	if keeps {
+		if err = s.refusedBefore(ctx, stored.IndexerSite, client, confirmed); err != nil {
+			return core.IndexerSiteRecord{}, err
+		}
 		// Each call of the check goes on with the session of today, as every other call.
 		client = s.withSession(client, stored.IndexerSite)
 	}
 	// A newer definition can want longer pauses, and its check keeps to them already.
 	takes := stored.IndexerSite
 	takes.Definition = next.Definition
-	record, err := s.checked(ctx, next, entered, client, s.turnOf(takes, true))
+	record, err := s.checked(ctx, next, entered, client, s.turnFor(takes, turnWish{overWaits: true, lease: lease}), confirmed)
 	record.KeepsSession = keeps
 	record.Connection, record.Failure = stored.Connection+1, nil
 	return record, err
@@ -231,8 +251,18 @@ func (s *Service) Switch(ctx context.Context, id string, on bool) (core.IndexerS
 	return sites[0], nil
 }
 
-// Test calls a stored site also when it waits, and keeps what comes of it.
+// Test calls a stored site also when it waits, and keeps what comes of it. With a login that
+// the site has refused, it returns ErrIndexerLoginWasRefused and makes no call.
 func (s *Service) Test(ctx context.Context, id string) (core.IndexerSite, error) {
+	return s.test(ctx, id, false)
+}
+
+// TestConfirmed is Test for a person who wants a refused login to go out again.
+func (s *Service) TestConfirmed(ctx context.Context, id string) (core.IndexerSite, error) {
+	return s.test(ctx, id, true)
+}
+
+func (s *Service) test(ctx context.Context, id string, confirmed bool) (core.IndexerSite, error) {
 	stored, err := s.Store.GetIndexerSite(ctx, id)
 	if err != nil {
 		return core.IndexerSite{}, err
@@ -244,7 +274,11 @@ func (s *Service) Test(ctx context.Context, id string) (core.IndexerSite, error)
 	if err != nil {
 		return core.IndexerSite{}, s.noteFailure(ctx, stored.IndexerSite, err)
 	}
-	stored.Capabilities, err = s.check(ctx, stored.Protocol, client, s.turnOf(stored.IndexerSite, true))
+	if err = s.refusedBefore(ctx, stored.IndexerSite, client, confirmed); err != nil {
+		return core.IndexerSite{}, err
+	}
+	take := s.turnOf(stored.IndexerSite, true)
+	stored.Capabilities, err = s.check(ctx, stored.Protocol, client, take, s.signInOfCheck(client, take, confirmed))
 	if err != nil {
 		return core.IndexerSite{}, s.noteFailure(ctx, stored.IndexerSite, err)
 	}
@@ -326,9 +360,9 @@ func (s *Service) storedClient(stored core.IndexerSiteRecord) (SiteClient, core.
 
 // checked calls the site with its new settings, and returns what to store. A new login begins
 // its session here.
-func (s *Service) checked(ctx context.Context, site core.IndexerSite, entered credentials, client SiteClient, take turn) (core.IndexerSiteRecord, error) {
+func (s *Service) checked(ctx context.Context, site core.IndexerSite, entered credentials, client SiteClient, take turn, confirmed bool) (core.IndexerSiteRecord, error) {
 	var err error
-	if site.Capabilities, err = s.check(ctx, site.Protocol, client, take); err != nil {
+	if site.Capabilities, err = s.check(ctx, site.Protocol, client, take, s.signInOfCheck(client, take, confirmed)); err != nil {
 		return core.IndexerSiteRecord{}, err
 	}
 	record, err := s.sealed(site, entered)

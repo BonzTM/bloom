@@ -84,6 +84,9 @@ func (s *indexerSites) beginSession(ctx context.Context, site core.IndexerSiteRe
 	if err != nil {
 		return err
 	}
+	if err = s.beginLogin(ctx, site, stored.Connection); err != nil {
+		return err
+	}
 	switch {
 	case site.KeepsSession:
 		return s.moveSession(ctx, site.ID, stored.Connection)

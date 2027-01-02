@@ -100,7 +100,7 @@ func (s *Service) judgeSite(download core.Download, err error) core.DownloadOutc
 		return s.useless(download, reasonSiteGone)
 	case errors.Is(err, core.ErrReleaseMoved):
 		return s.useless(download, reasonSiteMoved)
-	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, core.ErrIndexerBusy):
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, core.ErrIndexerBusy) || errors.Is(err, core.ErrIndexerSignedInAgain):
 		return s.later(download, reasonSiteTimeout)
 	case !failed:
 		return s.later(download, reasonInternal)

@@ -42,6 +42,8 @@ type Indexer struct {
 	rotating  sync.Mutex
 	visit     int
 	oldVisits atomic.Int64
+	// passwords is the site /passwords.
+	passwords passwords
 }
 
 // Trouble makes /busy ask for a wait of 10 minutes, /picky refuse its key, /broken fail, and
@@ -116,6 +118,7 @@ func newIndexer(ctx context.Context, start starter) (*Indexer, error) {
 	addPageSites(mux)
 	addCookieSite(mux, sites)
 	addTracker(mux, &sites.HoldTracker)
+	addPasswordSite(mux, sites)
 	server, err := start(ctx, sites.orAway(mux))
 	if err != nil {
 		return nil, err

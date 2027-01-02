@@ -52,6 +52,8 @@ type ApiErrorOptions = Readonly<{
 export type SiteCheckFailure = Readonly<{
   reason: string;
   host: string | undefined;
+  // Only for a login that Bloom does not send for now.
+  until?: string | undefined;
 }>;
 
 // Why a site gets no call for now, and until when.
@@ -161,7 +163,7 @@ export function mapHttpError(
     options.modules = modules;
   }
   if (reason !== undefined && code === INDEXER_CHECK_FAILED) {
-    options.siteCheck = { reason, host };
+    options.siteCheck = { reason, host, until };
   }
   if (reason !== undefined && code === CLIENT_CHECK_FAILED) {
     options.clientCheck = reason;

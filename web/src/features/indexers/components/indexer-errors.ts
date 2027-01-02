@@ -1,3 +1,4 @@
+import { formatExact } from "../../../lib/when.js";
 import { ApiError } from "../../../lib/api/errors.js";
 import { describeAuthorityError } from "../../../lib/api/authority-errors.js";
 
@@ -13,6 +14,12 @@ const REASONS: Readonly<Record<string, string>> = {
     "Bloom has no key for this site any more. Edit the site and enter its key again.",
   needs_cookie:
     "The site does not know you by this cookie any more. Sign in there with your browser, and enter the new cookie.",
+  login_refused:
+    "The site refuses this name or this password. Enter them again. Bloom does not send them again by itself, because many sites lock an account after a few wrong ones.",
+  login_unclear:
+    "The site got the name and the password, but its answer does not show whether it took them. Sign in there with your browser to see what it wants, then test the site again.",
+  needs_code:
+    "The site has forgotten Bloom, and your account there needs a code of your app. Edit the site, and enter the code of this moment. Nothing was sent. When your account does not use an app any more, enter your password again without a code.",
   wrong_protocol:
     "The site answers, but for the other kind. Choose the other kind and try again.",
   malformed:
@@ -60,6 +67,10 @@ export function describeSiteError(error: unknown): string | undefined {
         return "This site is off, so Bloom does not call it. Turn it on first.";
       case "indexer_site_busy":
         return "Bloom is still busy with this site, so it was not asked. Try again in a minute.";
+      case "indexer_signed_in_again":
+        return "Signing in at this site takes long. Try again in a minute.";
+      case "login_was_refused":
+        return "The site has refused this name and password before, so Bloom did not send them again. Many sites lock an account after a few wrong ones.";
       case "already_exists":
         return "Another site already has this name.";
       case "module_disabled":
@@ -78,7 +89,17 @@ export function describeSiteError(error: unknown): string | undefined {
 export function describeCheck({
   reason,
   host,
-}: Readonly<{ reason: string; host?: string | undefined }>): string {
+  until,
+}: Readonly<{
+  reason: string;
+  host?: string | undefined;
+  until?: string | undefined;
+}>): string {
+  if (reason === "login_paused") {
+    const again =
+      until === undefined ? "" : ` It can again from ${formatExact(until)}.`;
+    return `Bloom has sent this name and password as often as it does in 24 hours, so it did not send them now. Many sites lock an account after a few wrong ones.${again} Another name or password goes out at once.`;
+  }
   const other = host ?? "another address";
   if (reason === "host_not_allowed") {
     return `The site sends Bloom to ${other}, which you have not allowed. Allow it below when you trust it. It never gets the API key.`;
@@ -87,4 +108,9 @@ export function describeCheck({
     return `The site sends Bloom to https at ${other}. Enter that address, so that the API key is never sent unprotected.`;
   }
   return REASONS[reason] ?? "The check of the site failed. Try again later.";
+}
+
+// The site has refused this login before, and only a person can send it again.
+export function asksToConfirmLogin(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "login_was_refused";
 }

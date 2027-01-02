@@ -85,6 +85,10 @@ func (f *fakeIndexerSites) Test(context.Context, string) (core.IndexerSite, erro
 	return f.answer("test")
 }
 
+func (f *fakeIndexerSites) TestConfirmed(context.Context, string) (core.IndexerSite, error) {
+	return f.answer("confirmed test")
+}
+
 func (f *fakeIndexerSites) Switch(_ context.Context, _ string, on bool) (core.IndexerSite, error) {
 	site, err := f.answer("switch")
 	site.Off = !on
@@ -225,6 +229,10 @@ func TestEachFailedCheckHasItsReason(t *testing.T) {
 		"the key again":        {&core.IndexerSiteFieldError{Field: "api_key", Code: "required"}, 422, `"field":"api_key","code":"required"`},
 		"somebody else":        {core.ErrIndexerSiteChanged, 409, `"code":"indexer_site_changed"`},
 		"another call runs":    {core.ErrIndexerBusy, 409, `"code":"indexer_site_busy"`},
+		"a slow sign-in":       {core.ErrIndexerSignedInAgain, 409, `"code":"indexer_signed_in_again"`},
+		"a refused login":      {failed(core.IndexerLoginRefused, "", ""), 422, `"reason":"login_refused"`},
+		"too many sign-ins":    {fmt.Errorf("check: %w", &core.IndexerError{Operation: "login", Kind: core.IndexerLoginPaused, RetryAfter: time.Hour}), 422, `"reason":"login_paused","until":"2`},
+		"refused before":       {core.ErrIndexerLoginWasRefused, 409, `"code":"login_was_refused"`},
 		"the same name":        {core.ErrAlreadyExists, 409, `"code":"already_exists"`},
 		"a deleted site":       {core.ErrNotFound, 404, `"code":"not_found"`},
 		"off during the check": {stoppedBy(core.ErrModuleOff), 404, `"code":"module_disabled"`},
@@ -277,5 +285,18 @@ func TestIndexerSitesNeedThePermissionAndTheModule(t *testing.T) {
 	}
 	if len(h.indexerSites.calls) != 0 {
 		t.Errorf("the service got %q", h.indexerSites.calls)
+	}
+}
+
+// A refused login goes out again only for a person who says so.
+func TestConfirmedLoginOfASite(t *testing.T) {
+	h, cookie := newIndexerHarness(t)
+	for query, want := range map[string]string{"": "test", "?confirm_login=false": "test", "?confirm_login=true": "confirmed test"} {
+		if response := h.sendJSON(t, http.MethodPost, indexerSitePath+"/test"+query, "", cookie); response.Code != http.StatusOK || h.indexerSites.calls[len(h.indexerSites.calls)-1] != want {
+			t.Errorf("%q = %d after %q, want %q", query, response.Code, h.indexerSites.calls, want)
+		}
+	}
+	if response := h.sendJSON(t, http.MethodPost, indexerSitePath+"/test?confirm_login=yes", "", cookie); response.Code != http.StatusUnprocessableEntity {
+		t.Errorf("yes = %d %s", response.Code, response.Body)
 	}
 }

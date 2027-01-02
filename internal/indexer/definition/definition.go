@@ -136,7 +136,9 @@ type Path struct {
 	Method Template
 	Inputs []Input
 	// OwnInputsOnly leaves out the inputs of the search.
-	OwnInputsOnly  bool
+	OwnInputsOnly bool
+	// KeepsEmpty sends the empty inputs too, as a browser does with a form.
+	KeepsEmpty     bool
 	FollowRedirect bool
 	// Categories limits the request to searches in these.
 	Categories []string

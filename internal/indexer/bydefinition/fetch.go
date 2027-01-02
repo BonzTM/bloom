@@ -30,6 +30,9 @@ func (c *Client) Fetch(ctx context.Context, link core.SecretText) (core.IndexerF
 	if outbound.IsMagnet(link.Reveal()) {
 		return reply.Magnet(fetchOperation, link)
 	}
+	if c.isSignedOut() {
+		return core.IndexerFile{}, reply.Failure(fetchOperation, core.IndexerSignedOut)
+	}
 	run, err := c.site.DownloadRun(link.Reveal(), c.clock.Now())
 	if err != nil {
 		return core.IndexerFile{}, err
@@ -208,24 +211,46 @@ func noWay() error {
 }
 
 // firstFile tries the links of a page in their order. The next one is for a link that is dead
-// or leads to something else. A magnet link needs no call.
+// or leads to something else. A magnet link needs no call. The file is only gone when no link
+// failed for another reason, because that is final.
 func (f *fetch) firstFile(ctx context.Context, page outbound.Response, links []string) (core.IndexerFile, error) {
-	err := noWay()
+	result := noWay()
+	tried := false
 	for _, link := range links {
 		address := whole(page.Address.Reveal(), link)
 		if address == "" || f.calls == maxFetchCalls && !outbound.IsMagnet(address) {
 			continue
 		}
-		var file core.IndexerFile
-		if file, err = f.file(ctx, address); err == nil {
-			return file, nil
+		file, err := f.file(ctx, address)
+		if err == nil || !isOfOneLink(err) {
+			return file, err
 		}
-		failed, ok := errors.AsType[*core.IndexerError](err)
-		if !ok || failed.Kind == core.IndexerLimited || failed.Kind == core.IndexerUnauthorized || failed.Kind == core.IndexerNeedsCookie {
-			return core.IndexerFile{}, err // The site refuses more than this link.
+		if !tried || isGone(result) {
+			result, tried = err, true
 		}
 	}
-	return core.IndexerFile{}, err
+	return core.IndexerFile{}, result
+}
+
+// isOfOneLink tells a failure that says something about one link only, so that another one can
+// have the file. Every other kind is about the account or the whole site, also a new one.
+func isOfOneLink(err error) bool {
+	failed, ok := errors.AsType[*core.IndexerError](err)
+	if !ok {
+		return false // Such as the end of the time.
+	}
+	switch failed.Kind {
+	case core.IndexerGone, core.IndexerRejected, core.IndexerMalformed, core.IndexerTooLarge, core.IndexerBlocked,
+		core.IndexerUnavailable, core.IndexerTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+func isGone(err error) bool {
+	failed, ok := errors.AsType[*core.IndexerError](err)
+	return ok && failed.Kind == core.IndexerGone
 }
 
 // file gets the file itself.

@@ -2,6 +2,7 @@ import { expect, it } from "@jest/globals";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
+import { formatExact } from "../lib/when.js";
 import {
   jsonApi,
   setMockPermissions,
@@ -120,6 +121,9 @@ it.each([
   ["malformed", "web page"],
   ["wrong_protocol", "the other kind"],
   ["needs_cookie", "enter the new cookie"],
+  ["login_refused", "refuses this name or this password"],
+  ["needs_code", "enter the code of this moment"],
+  ["login_unclear", "does not show whether it took them"],
   ["unavailable", "does not answer"],
   ["a_reason_of_a_newer_server", "check of the site failed"],
 ])("explains the reason %s", async (reason, sentence) => {
@@ -329,6 +333,59 @@ it("says that a site was not asked while other calls to it run", async () => {
   expect(
     await screen.findByText(/still busy with this site, so it was not asked/u),
   ).toBeVisible();
+});
+
+it("says from when a login can go out again", async () => {
+  const user = userEvent.setup();
+  setMockIndexerSites([mockIndexerSite]);
+  await openSites();
+  server.use(
+    http.post(
+      `${PATH}/:id/test`,
+      jsonApi(() =>
+        indexerRefusal(422, "indexer_check_failed", {
+          reason: "login_paused",
+          until: "2027-01-03T12:00:00Z",
+        }),
+      ),
+    ),
+  );
+  await user.click(screen.getByRole("button", { name: "Test Alpha" }));
+  expect(await screen.findByText(/did not send them now/u)).toHaveTextContent(
+    `It can again from ${formatExact("2027-01-03T12:00:00Z")}. Another name or password goes out at once.`,
+  );
+});
+
+it("sends a refused login again only after a person says so", async () => {
+  const user = userEvent.setup();
+  setMockIndexerSites([mockIndexerSite]);
+  await openSites();
+  const asked: string[] = [];
+  server.use(
+    http.post(
+      `${PATH}/:id/test`,
+      jsonApi(({ request }) => {
+        const { search } = new URL(request.url);
+        asked.push(search);
+        return search === ""
+          ? indexerRefusal(409, "login_was_refused")
+          : indexerRefusal(422, "indexer_check_failed", {
+              reason: "login_refused",
+            });
+      }),
+    ),
+  );
+  await user.click(screen.getByRole("button", { name: "Test Alpha" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Send this login again" }),
+  );
+  expect(
+    await screen.findByText(/refuses this name or this password/u),
+  ).toBeVisible();
+  expect(asked).toEqual(["", "?confirm_login=true"]);
+  expect(
+    screen.queryByRole("button", { name: "Send this login again" }),
+  ).not.toBeInTheDocument();
 });
 
 it("keeps no key in the cache while a save runs or after it failed", async () => {

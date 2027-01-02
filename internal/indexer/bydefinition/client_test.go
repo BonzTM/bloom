@@ -58,7 +58,11 @@ func (w *world) took() []string {
 
 func (*world) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {
 	addresses := map[string]string{"site.test": "10.0.0.5", "api.test": "203.0.113.5", "files.test": "203.0.113.6"}
-	return []netip.Addr{netip.MustParseAddr(addresses[host])}, nil
+	address, ok := addresses[host]
+	if !ok {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	return []netip.Addr{netip.MustParseAddr(address)}, nil
 }
 
 func (w *world) DialContext(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -720,6 +724,27 @@ func cookieClient(t *testing.T, w *world) *Client {
 		config.Site.Settings = map[string]string{"cookie": siteCookie, "useragent": "A browser"}
 		config.Hosts = []string{"files.test"}
 	})
+}
+
+// The way back to the cookie of the operator is one more call, so it waits when the site asks for
+// that. The changed cookie stays, because the site has judged nothing yet.
+func TestLookThatIsAskedToWait(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Retry-After", "3600")
+		writer.WriteHeader(http.StatusUnauthorized)
+	})
+	client := cookieClient(t, w)
+	if err := client.UseSession([]byte(`[{"Name":"uid","Value":"a-changed-one","Path":"/"}]`)); err != nil {
+		t.Fatal(err)
+	}
+	begun, err := client.LookAtLogin(t.Context())
+	if calls := w.took(); begun || retryOf(err) != time.Hour || len(calls) != 1 {
+		t.Errorf("begun %t, %v with a wait of %s after %q, want one call and the wait", begun, err, retryOf(err), calls)
+	}
+	if kept, _, err := client.Session(); err != nil || !strings.Contains(string(kept), "a-changed-one") {
+		t.Errorf("the session is %q, %v", kept, err)
+	}
 }
 
 // SD-3 and SD-5: the site gets the cookie with the look, the search, and the file. Another

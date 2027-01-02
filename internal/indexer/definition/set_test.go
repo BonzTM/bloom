@@ -26,7 +26,7 @@ const (
 	setFiles  = 577
 	// usableSites are those of which no part is missing. It grows with each part of the
 	// format that Bloom learns.
-	usableSites = 373
+	usableSites = 445
 	setCommit   = "ed76c8a33982323ed26881b330c68d103a95b83d"
 )
 

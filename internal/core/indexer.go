@@ -137,6 +137,21 @@ const (
 	// IndexerNeedsCookie reports that the site does not know the cookie of the browser any more,
 	// or never did. Only the operator can enter a new one.
 	IndexerNeedsCookie IndexerErrorKind = "needs_cookie"
+	// IndexerSignedOut reports that the site has to get the name and the password before the
+	// call. It says nothing to an operator: Bloom signs in, and that has its own end.
+	IndexerSignedOut IndexerErrorKind = "signed_out"
+	// IndexerLoginRefused reports that the site has refused the name and the password. Bloom
+	// does not send them again by itself.
+	IndexerLoginRefused IndexerErrorKind = "login_refused"
+	// IndexerLoginUnclear reports that the site got the name and the password, and that its
+	// answer shows neither a success nor a refusal.
+	IndexerLoginUnclear IndexerErrorKind = "login_unclear"
+	// IndexerNeedsCode reports that the site also wants a code of an app, which works once.
+	// Only a person can enter a new one, so nothing was sent.
+	IndexerNeedsCode IndexerErrorKind = "needs_code"
+	// IndexerLoginPaused reports that the name and the password went out as often as Bloom sends
+	// them in a day, so this time they did not. RetryAfter says when they can again.
+	IndexerLoginPaused IndexerErrorKind = "login_paused"
 	// IndexerTooLarge reports an answer over the size limit.
 	IndexerTooLarge IndexerErrorKind = "too_large"
 	// IndexerGone reports that the site does not have the file of a release any more. Only

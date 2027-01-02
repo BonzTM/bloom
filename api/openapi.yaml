@@ -1637,7 +1637,8 @@ paths:
         Requires `admin.settings`. Bloom asks the site what it offers, and searches it once, because
         only a search shows whether the key is right and which protocol the site speaks.
         A site that does not pass is not saved: `422` with `indexer_check_failed`, a `reason`, and
-        for a refused address its `host`. The check takes up to 30 seconds.
+        for a refused address its `host`. The check takes up to 30 seconds, and up to two minutes when
+        Bloom has to sign in.
         When the definition is not the one of the form that you read, the answer is `409` with
         `indexer_definition_changed`, and Bloom neither calls nor saves the site. Read the form again.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
@@ -1667,8 +1668,11 @@ paths:
         When somebody else changed the site after you read it, the answer is `409` with `indexer_site_changed`.
         A change that needs a call to a site that is off is `409` with `indexer_site_off`: turn it on first.
         When other calls to the site took the whole time, it is `409` with `indexer_site_busy`. Try again.
+        When the site has refused this name and password before, it is `409` with `login_was_refused`, and
+        nothing is sent or saved. With `confirm_login`, they go out once more.
         A site that does not pass is not saved: `422` with `indexer_check_failed`, a `reason`, and
-        for a refused address its `host`. The check takes up to 30 seconds.
+        for a refused address its `host`. The check takes up to 30 seconds, and up to two minutes when
+        Bloom has to sign in.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters: [{ $ref: "#/components/parameters/EntityID" }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateIndexerSiteRequest" } } } }
@@ -1772,8 +1776,16 @@ paths:
         with `indexer_site_changed`.
         For a site that is off it is `409` with `indexer_site_off`. When other calls to the site took the
         whole time, it is `409` with `indexer_site_busy`: the site was not asked, so nothing changed.
+        When the site has refused this name and password before, it is `409` with `login_was_refused`, and
+        nothing is sent. With `confirm_login=true`, they go out once more. Many sites lock an account after
+        a few wrong ones, so Bloom sends them at most three times in 24 hours without a success, and ten times in all. After
+        that, the check fails with the reason `login_paused`, nothing is sent, and `until` says when it can be
+        again. Another name or password goes out at once. `indexer_signed_in_again`
+        means that signing in takes longer than this check. Try again in a minute.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
-      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+        - { name: confirm_login, in: query, schema: { type: boolean, default: false }, description: Send a refused login once more. }
       responses:
         "200": { description: "The site after the check.", content: { application/json: { schema: { $ref: "#/components/schemas/IndexerSite" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -8463,7 +8475,7 @@ components:
                 version of Bloom cannot use the newer definition.
             version: { type: string, description: "The set that has the newer definition." }
             source: { type: string, description: "Where that set is from. Absent for an upload." }
-            reason: { type: string, description: "For `waiting` and `broken`, a reason of `indexer_check_failed`, `empty` when the newer definition finds nothing and the copy does not say that this is right, or `gap_too_long`. For `unusable`, a text." }
+            reason: { type: string, description: "For `waiting` and `broken`, a reason of `indexer_check_failed`, `empty` when the newer definition finds nothing and the copy does not say that this is right, `gap_too_long`, `signed_out` while the site has forgotten Bloom, or `login_not_found` when the newer definition does not find the login that the copy finds. For `unusable`, a text." }
             host: { type: string, description: "The other host of a refused address." }
             address: { type: string, description: "The new address of a site that has `moved`. Bloom makes no call there." }
             next_at: { type: string, format: date-time, description: "The next try." }
@@ -8627,7 +8639,7 @@ components:
             means that the site offers no search for this, and `busy` that other calls took the whole time.
             `stopped` means that the module or the site went off, or that Bloom stopped.
         from: { type: string, enum: [site, bloom] }
-        reason: { type: string, description: Why it failed or waits. The reasons of `indexer_check_failed`. }
+        reason: { type: string, description: "Why it failed or waits. The reasons of `indexer_check_failed`. For `busy`, `signed_in_again` says that Bloom had to sign in first. Search once more." }
         host: { type: string, description: The other host of a refused address. }
         until: { type: string, format: date-time, description: The end of `waits` or `daily_limit`. }
         found: { type: integer, minimum: 0 }
@@ -8709,6 +8721,7 @@ components:
         api_key: { type: [string, "null"], maxLength: 1024, writeOnly: true, description: "Empty keeps the stored key, and null removes it." }
         definition_id: { type: string, description: "A site of `/indexers/definitions/sites` instead of a `protocol` and an `api_key`. It can be left out, and never changes." }
         definition_checksum: { type: string, description: "The one of the form of the site that you read. A change with `settings` needs it." }
+        confirm_login: { type: boolean, default: false, description: "Send a name and a password once more that the site has refused." }
         settings:
           type: object
           additionalProperties: { type: [string, "null"], maxLength: 8192 }
@@ -9064,13 +9077,13 @@ components:
           properties:
             code: { const: indexer_check_failed }
             reason:
-              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
+              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
                 invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address]
         - title: An indexer site that gets no call for now
           properties:
             code: { const: indexer_site_waits }
             reason:
-              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
+              enum: [unauthorized, wrong_protocol, unreadable_definition, needs_newer_version, missing_credentials, needs_cookie, login_refused, login_unclear, login_paused, needs_code, malformed, unknown_answer, limited, limit_or_key, unavailable, timeout, too_large, rejected, gone, certificate,
                 invalid_address, forbidden_address, private_host, other_port, use_https_address, host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, daily_limit]
       properties:
         code:
@@ -9103,11 +9116,12 @@ components:
           enum: [unreachable, unauthorized, not_found, malformed, unavailable, wrong_protocol, limited, timeout, too_large,
             rejected, certificate, invalid_address, forbidden_address, private_host, other_port, use_https_address,
             host_not_allowed, insecure_after_https, too_many_redirects, secret_in_address, wrong_key, wrong_login, add_only_key,
-            old_version, unknown_category, host_refused, access_denied, banned, blocked_address, gone, daily_limit, not_a_helper, helper_failed]
+            old_version, unknown_category, host_refused, access_denied, banned, blocked_address, gone, daily_limit, not_a_helper, helper_failed,
+            needs_cookie, login_refused, login_unclear, login_paused, needs_code]
         until:
           type: string
           format: date-time
-          description: When the site can get the next call. Only with `indexer_site_waits`.
+          description: When the site can get the next call, with `indexer_site_waits`, or the next sending of the login, with the reason `login_paused`.
         modules:
           type: array
           description: |
@@ -9143,6 +9157,8 @@ components:
         - definition_set_changed
         - indexer_site_off
         - indexer_site_busy
+        - indexer_signed_in_again
+        - login_was_refused
         - indexer_site_waits
         - release_moved
         - search_expired

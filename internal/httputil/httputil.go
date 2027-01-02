@@ -38,7 +38,8 @@ type ErrorResponse struct {
 	// Host is the other host of a refused address. It is present only for
 	// indexer_check_failed.
 	Host string `json:"host,omitzero"`
-	// Until is when a call can work again. It is present only for indexer_site_waits.
+	// Until is when a call can work again. It is present only for indexer_site_waits, and for a
+	// login that Bloom does not send for now.
 	Until *time.Time `json:"until,omitzero"`
 	// Modules names other modules. It is present only for module_missing and
 	// module_in_use.
