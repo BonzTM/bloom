@@ -325,7 +325,7 @@ func TestPostgresReadOfALibraryGivesItsConnectionBack(t *testing.T) {
 	other, _ := openWithPlans(t, dsn)
 	usual := settingsOf(t, pool)
 	for name, read := range libraryReads(t, pool) {
-		t.Run(name, func(t *testing.T) {
+		good := t.Run(name, func(t *testing.T) {
 			lock, err := other.BeginTx(t.Context(), nil)
 			if err != nil {
 				t.Fatal(err)
@@ -341,9 +341,7 @@ func TestPostgresReadOfALibraryGivesItsConnectionBack(t *testing.T) {
 			if err = lock.Rollback(); err != nil {
 				t.Fatal(err)
 			}
-			if inUse := pool.Stats().InUse; inUse != 0 {
-				t.Errorf("%d connections are still in use", inUse)
-			}
+			waitForFreeConnections(t, pool)
 			if got, readErr := read.call(t.Context()); readErr != nil || fmt.Sprint(got) != read.want {
 				t.Errorf("after it: %v, %v", got, readErr)
 			}
@@ -351,8 +349,23 @@ func TestPostgresReadOfALibraryGivesItsConnectionBack(t *testing.T) {
 				t.Errorf("the connection has the settings %s, want %s", now, usual)
 			}
 		})
+		if !good {
+			return // A read that kept its transaction also keeps locks, and the next one would wait for them.
+		}
 	}
 	log.take()
+}
+
+// waitForFreeConnections waits because database/sql ends the transaction of a context that is
+// over in a goroutine of its own. The caller can have its error before the connection is free.
+func waitForFreeConnections(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	const limit = 10 * time.Second
+	for deadline := time.Now().Add(limit); pool.Stats().InUse != 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d connections are still in use after %s", pool.Stats().InUse, limit)
+		}
+	}
 }
 
 func settingsOf(t *testing.T, pool *sql.DB) string {
