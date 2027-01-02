@@ -2,6 +2,7 @@ package indexer_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -21,6 +22,8 @@ func version(mark string, changes ...string) string {
 
 // publish puts another set in use. An empty text leaves the site out.
 func (h *harness) publish(number, text string) {
+	shelfLock.Lock()
+	defer shelfLock.Unlock()
 	h.definitions["version"] = number
 	if h.definitions["alpha"] = text; text == "" {
 		delete(h.definitions, "alpha")
@@ -331,6 +334,316 @@ func TestAChangeDuringATryWins(t *testing.T) {
 		h.update(t, 2*time.Minute)
 		if row := h.store.rows[site.ID]; row.Name != "Renamed" || row.Definition.Version != "2" {
 			t.Errorf("after the next look: %+v with %+v", row.IndexerSite, row.Definition)
+		}
+	})
+}
+
+// The copy fails, and the light check always comes before the look for updates. The repair
+// comes all the same: over the wait that Bloom set itself, and right after one that the site
+// asked for.
+func TestARepairIsNotMissedWhileTheSiteWaits(t *testing.T) {
+	for name, test := range map[string]struct {
+		refused *core.IndexerError
+		within  time.Duration
+		early   int // Calls with the new file before the wait ends.
+	}{
+		"a refused key for 6 hours":        {&core.IndexerError{Operation: "login", Kind: core.IndexerUnauthorized}, 2 * time.Minute, 2},
+		"an answer that Bloom cannot read": {&core.IndexerError{Operation: "login", Kind: core.IndexerMalformed}, 2 * time.Minute, 2},
+		"the site asks for an hour":        {&core.IndexerError{Operation: "login", Kind: core.IndexerLimited, RetryAfter: time.Hour}, time.Hour + 2*time.Minute, 0},
+		"the old address gives 502":        {&core.IndexerError{Operation: "login", Kind: core.IndexerUnavailable, RetryAfter: time.Hour}, time.Hour + 2*time.Minute, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				site := h.createAlpha(t)
+				h.world.versions = map[string]versionAnswer{"older": {capabilities: test.refused}, "newer": {titles: []string{"one"}}}
+				row := h.store.rows[site.ID]
+				row.DefinitionContent = []byte(version("older"))
+				h.store.rows[site.ID] = row
+				time.Sleep(time.Minute)
+				if _, err := h.service.Test(t.Context(), site.ID); err == nil {
+					t.Fatal("the site works")
+				}
+				h.publish("2", version("newer"))
+				ctx, stop := context.WithTimeout(t.Context(), test.within)
+				defer stop()
+				var group sync.WaitGroup
+				group.Go(func() { h.both(ctx, t) })
+				before := len(h.world.all())
+				time.Sleep(5 * time.Minute)
+				if calls := len(h.world.all()) - before; test.within > time.Hour && calls != test.early {
+					t.Errorf("%d calls while the site wants none", calls)
+				}
+				group.Wait()
+				if row := h.store.rows[site.ID]; row.Failure != nil || row.Definition.Version != "2" {
+					t.Errorf("the site has %+v with %+v", row.Failure, row.Definition.Update)
+				}
+				if text := h.logs.String(); strings.Contains(text, "could not be updated") {
+					t.Errorf("the log says %s", text)
+				}
+			})
+		})
+	}
+}
+
+// Over the wait there is one try for each file. A second one keeps to the waits of the site.
+func TestOnlyTheFirstTryGoesOverAWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.createAlpha(t)
+		row := h.store.rows[site.ID]
+		row.Failure = &core.IndexerFailure{Count: 1, Since: time.Now(), Reason: "unauthorized", WaitUntil: time.Now().Add(6 * time.Hour)}
+		h.store.rows[site.ID] = row
+		time.Sleep(time.Minute)
+		h.world.versions = map[string]versionAnswer{"newer": {capabilities: refusal(core.IndexerTimeout)}}
+		h.publish("2", version("newer"))
+		if calls := h.update(t, 5*time.Hour); calls != 1 || h.updateOf(site.ID).State != core.DefinitionWaiting {
+			t.Errorf("%d calls and %+v", calls, h.updateOf(site.ID))
+		}
+		if calls := h.update(t, 2*time.Hour); calls == 0 {
+			t.Error("no try after the wait")
+		}
+	})
+}
+
+// both runs the two workers. The light check is always the first one of a minute.
+func (h *harness) both(ctx context.Context, t *testing.T) {
+	t.Helper()
+	var group sync.WaitGroup
+	group.Go(func() {
+		if err := h.service.Run(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	time.Sleep(time.Second)
+	group.Go(func() {
+		if err := h.service.RunUpdates(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	group.Wait()
+}
+
+// The first try gets no answer in time, and the site works with the file later. The light
+// check, which fails with the copy each time, does not take the turn of the next try.
+func TestALaterTryIsNotMissedEither(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.createAlpha(t)
+		row := h.store.rows[site.ID]
+		row.DefinitionContent = []byte(version("older"))
+		h.store.rows[site.ID] = row
+		h.world.versions = map[string]versionAnswer{"older": {capabilities: refusal(core.IndexerMalformed)}, "newer": {capabilities: refusal(core.IndexerTimeout)}}
+		time.Sleep(time.Minute)
+		if _, err := h.service.Test(t.Context(), site.ID); err == nil {
+			t.Fatal("the site works")
+		}
+		h.publish("2", version("newer"))
+		ctx, stop := context.WithTimeout(t.Context(), 12*time.Hour)
+		defer stop()
+		time.AfterFunc(5*time.Hour, func() { // By now both wait for an hour each time.
+			h.world.mu.Lock()
+			defer h.world.mu.Unlock()
+			h.world.versions["newer"] = versionAnswer{titles: []string{"one"}}
+		})
+		h.both(ctx, t)
+		if row := h.store.rows[site.ID]; row.Failure != nil || row.Definition.Version != "2" {
+			t.Errorf("the site has %+v with %+v", row.Failure, row.Definition.Update)
+		}
+	})
+}
+
+// Another call has the turn of the site all the time, so the try did not reach it. It is still
+// the first one.
+func TestATryWithoutATurnIsNoTry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.createAlpha(t)
+		row := h.store.rows[site.ID]
+		row.Failure = &core.IndexerFailure{Count: 1, Since: time.Now(), Reason: "unauthorized", WaitUntil: time.Now().Add(6 * time.Hour)}
+		h.store.rows[site.ID] = row
+		time.Sleep(time.Minute)
+		h.publish("2", version("newer"))
+		h.store.free[site.ID] = time.Now().Add(40 * time.Second)
+		if calls := h.update(t, 50*time.Second); calls != 0 || h.updateOf(site.ID).Checksum != "" {
+			t.Errorf("%d calls and %+v", calls, h.updateOf(site.ID))
+		}
+		if calls := h.update(t, 3*time.Minute); calls == 0 || h.store.rows[site.ID].Definition.Version != "2" {
+			t.Errorf("%d calls, and the site has %+v", calls, h.store.rows[site.ID].Definition)
+		}
+	})
+}
+
+// The newer file finds nothing. Only a copy that answers well, and finds nothing either, says
+// that this is right.
+func TestOnlyAGoodAnswerIsASecondOpinion(t *testing.T) {
+	for name, test := range map[string]struct {
+		older  versionAnswer
+		state  core.DefinitionUpdateState
+		nextAt time.Duration
+	}{
+		"no answer in time": {versionAnswer{search: refusal(core.IndexerTimeout)}, core.DefinitionWaiting, time.Minute},
+		"a limit":           {versionAnswer{search: &core.IndexerError{Operation: "search", Kind: core.IndexerLimited, RetryAfter: time.Hour}}, core.DefinitionWaiting, time.Hour},
+		"a broken copy":     {versionAnswer{search: refusal(core.IndexerMalformed)}, core.DefinitionWaiting, time.Minute},
+		"nothing either":    {versionAnswer{}, core.DefinitionCurrent, 0},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			h := newHarness(t)
+			site := h.createAlpha(t)
+			row := h.store.rows[site.ID]
+			row.DefinitionContent = []byte(version("older"))
+			h.store.rows[site.ID] = row
+			time.Sleep(time.Minute)
+			h.world.versions = map[string]versionAnswer{"older": test.older, "newer": {}}
+			h.publish("2", version("newer"))
+			calls := h.update(t, 50*time.Second)
+			got := h.updateOf(site.ID)
+			if calls != 3 || got.State != test.state || (h.store.rows[site.ID].Revision == 1) != (test.state == core.DefinitionWaiting) || h.store.rows[site.ID].Failure != nil {
+				t.Errorf("%s: %d calls and %+v", name, calls, got)
+			}
+			if got.NextAt != nil && (got.Tries != 1 || got.NextAt.Sub(h.world.all()[len(h.world.all())-1].ended).Round(time.Second) != test.nextAt) {
+				t.Errorf("%s: %+v, want the next try after %s", name, got, test.nextAt)
+			}
+		})
+	}
+}
+
+// Tries do not count as a call of the site, so its copy gets its light check in time.
+func TestATryDoesNotDelayTheLightCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.createAlpha(t)
+		before := h.store.called[site.ID]
+		time.Sleep(10 * time.Minute)
+		h.world.versions = map[string]versionAnswer{"newer": {capabilities: refusal(core.IndexerUnauthorized)}}
+		h.publish("2", version("newer"))
+		if calls := h.update(t, time.Minute); calls != 1 || !h.store.called[site.ID].Equal(before) {
+			t.Errorf("%d calls, and the last one counts from %s, want %s", calls, h.store.called[site.ID], before)
+		}
+	})
+}
+
+// Two gaps of 20 seconds do not fit into the time of a try.
+func TestAGapThatIsTooLongForATry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.createAlpha(t)
+		time.Sleep(time.Minute)
+		h.publish("2", "requestDelay: 20\n"+version("newer"))
+		if calls := h.update(t, 10*time.Minute); calls != 0 || h.updateOf(site.ID).State != core.DefinitionBroken || h.updateOf(site.ID).Reason != "gap_too_long" {
+			t.Errorf("%d calls and %+v", calls, h.updateOf(site.ID))
+		}
+		h.publish("3", "requestDelay: 10\n"+version("newest")) // The longest one of the public set.
+		if calls := h.update(t, 2*time.Minute); calls == 0 || h.updateOf(site.ID).State != core.DefinitionCurrent {
+			t.Errorf("10 seconds: %d calls and %+v", calls, h.updateOf(site.ID))
+		}
+	})
+}
+
+// The operator goes back to the set before during a try. The discarded file is not taken.
+func TestGoingBackDuringATry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.createAlpha(t)
+		time.Sleep(time.Minute)
+		h.store.setInUse = func() string {
+			set, err := h.definitions.Set(t.Context())
+			if err != nil {
+				t.Error(err)
+			}
+			return set.ID
+		}
+		h.world.versions = map[string]versionAnswer{"newer": {titles: []string{"one"}}}
+		h.world.delay = 5 * time.Second
+		h.publish("2", version("newer"))
+		time.AfterFunc(7*time.Second, func() { h.publish("1", alpha) })
+		h.update(t, 50*time.Second)
+		if row := h.store.rows[site.ID]; string(row.DefinitionContent) != alpha || row.Revision != 1 {
+			t.Errorf("the site has revision %d and %+v", row.Revision, row.Definition)
+		}
+		if calls := h.update(t, 2*time.Minute); calls != 0 || h.updateOf(site.ID).State != core.DefinitionCurrent || strings.Contains(h.logs.String(), "could not be updated") {
+			t.Errorf("%d calls after it, %+v, and the log %s", calls, h.updateOf(site.ID), h.logs)
+		}
+	})
+}
+
+// A person searches during a try of three calls. Their search is the next call.
+func TestASearchGoesBeforeATry(t *testing.T) {
+	// Both look for the turn each quarter of a second, so each of them can be the first one.
+	for offset := range 5 {
+		synctest.Test(t, func(t *testing.T) {
+			h := newHarness(t)
+			site := h.createAlpha(t)
+			time.Sleep(time.Minute)
+			h.world.answers = map[string]core.IndexerResults{"https://alpha.test/": found("one")}
+			h.world.versions = map[string]versionAnswer{"newer": {}}
+			h.world.delay = 3 * time.Second
+			h.publish("2", version("newer"))
+			before := len(h.world.all())
+			var group sync.WaitGroup
+			group.Go(func() { h.update(t, 50*time.Second) })
+			for range 2 {
+				time.Sleep(time.Second + time.Duration(offset)*60*time.Millisecond)
+				began := len(h.world.all())
+				if _, err := h.service.SearchSite(t.Context(), site.ID, anything, time.Now().Add(28*time.Second)); err != nil {
+					t.Errorf("the search: %v", err)
+				}
+				if calls := len(h.world.all()) - began; calls != 1 {
+					t.Errorf("%d calls until the search had its answer, want its own", calls)
+				}
+				time.Sleep(4 * time.Second) // The next call of the try has begun.
+			}
+			group.Wait()
+			if calls := len(h.world.all()) - before; calls != 5 || h.updateOf(site.ID).State != core.DefinitionBroken {
+				t.Errorf("%d calls and %+v", calls, h.updateOf(site.ID))
+			}
+		})
+	}
+}
+
+// The API shows what the copy in use asks for. The rest stays stored for the way back.
+func TestOnlyFieldsOfTheCopyAreShown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.world.speaks = core.IndexerTorznab
+		settings := usualAlpha()
+		settings.Values = given("apikey", siteKey, "passkey", "pass", "sort", "big", "user", "me")
+		site := h.create(t, settings)
+		time.Sleep(time.Minute)
+		h.publish("2", version("newer", "  - {name: user, type: text, label: User}\n", "", "  - {name: passkey, type: password, label: Passkey}\n", ""))
+		h.update(t, time.Minute)
+		tested, err := h.service.Test(t.Context(), site.ID)
+		sites, listErr := h.service.List(t.Context(), "", 10)
+		if err = errors.Join(err, listErr); err != nil {
+			t.Fatal(err)
+		}
+		for _, used := range []*core.IndexerSiteDefinition{tested.Definition, sites[0].Definition} {
+			if !reflect.DeepEqual(used.Settings, map[string]string{"sort": "big"}) || !slices.Equal(used.SecretNames, []string{"apikey"}) {
+				t.Errorf("shown are %v and %v", used.Settings, used.SecretNames)
+			}
+		}
+		if kept := h.store.rows[site.ID].Definition; len(kept.Settings) != 2 || len(kept.SecretNames) != 2 {
+			t.Errorf("stored are %v and %v", kept.Settings, kept.SecretNames)
+		}
+	})
+}
+
+// The site begins to want a pause just when the look for updates has found it due.
+func TestAPauseThatBeginsAfterTheLook(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		site := h.createAlpha(t)
+		time.Sleep(time.Minute)
+		h.store.lookTime = 2 * time.Second
+		h.publish("2", version("newer"))
+		time.AfterFunc(time.Second, func() {
+			failure := core.IndexerFailure{Count: 1, Since: time.Now(), Reason: "limited", WaitUntil: time.Now().Add(time.Hour)}
+			if err := h.store.RecordIndexerFailure(t.Context(), site.ID, 0, failure); err != nil {
+				t.Error(err)
+			}
+		})
+		if calls := h.update(t, 30*time.Minute); calls != 0 {
+			t.Errorf("%d calls while the site wants none", calls)
 		}
 	})
 }

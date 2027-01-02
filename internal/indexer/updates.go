@@ -18,6 +18,13 @@ const (
 	// updateLease is how long a site stays claimed when a process dies during its try. It is
 	// longer than the try.
 	updateLease = time.Minute
+	// tryPatience is how much longer than the gap of the site a try waits for its next turn. So
+	// whoever waits for that site, such as the search of a person, comes first.
+	tryPatience = time.Second
+	// tryAnswers is what the three answers of a try take at least.
+	tryAnswers = 5 * time.Second
+	// reasonGapTooLong: the definition wants such long gaps that a try cannot end in its time.
+	reasonGapTooLong = "gap_too_long"
 	// reasonEmpty: the site answers with the new definition, and Bloom finds nothing in it. With
 	// the old one it does.
 	reasonEmpty = "empty"
@@ -25,6 +32,10 @@ const (
 
 // errFoundNothing is the cause of reasonEmpty.
 var errFoundNothing = errors.New("the new definition finds nothing where the old one does")
+
+// errNoSecondOpinion: the new definition finds nothing, and the old one could not say whether
+// that is right.
+var errNoSecondOpinion = errors.New("the old definition gives no good answer either")
 
 // candidate is a site with the definition of the set in use, before it is stored.
 type candidate struct {
@@ -71,7 +82,8 @@ func (s *Service) updateSites(ctx context.Context) error {
 		switch {
 		case ctx.Err() != nil || errors.Is(err, core.ErrModuleOff) || errors.Is(err, core.ErrModuleCallEnded):
 			return nil //nolint:nilerr // Bloom or the module stops.
-		case errors.Is(err, core.ErrIndexerSiteChanged) || errors.Is(err, core.ErrNotFound): // Somebody changed it, so the next look decides.
+		case errors.Is(err, core.ErrIndexerSiteChanged) || errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrDefinitionSetChanged):
+			// Somebody changed the site or the set, so the next look decides.
 		case err != nil:
 			s.Logger.LogAttrs(ctx, slog.LevelWarn, "indexer site could not be updated", slog.String("site_id", id), slog.Any("error", err))
 		}
@@ -108,11 +120,12 @@ func (s *Service) updateSite(ctx context.Context, id string) error {
 		if update.Checksum == before.Checksum {
 			update.Tries = before.Tries
 		}
+		isFirst := update.Checksum != before.Checksum
 		if next, update, err = s.candidateOf(stored, file, update); err != nil {
 			return err
 		}
 		if update.State == core.DefinitionWaiting {
-			return s.try(ctx, stored, next, set.ID, update)
+			return s.try(ctx, stored, next, set.ID, update, isFirst)
 		}
 	}
 	return s.Store.RecordDefinitionUpdate(ctx, id, stored.Revision, set.ID, update)
@@ -155,8 +168,11 @@ func (s *Service) candidateOf(stored core.IndexerSiteRecord, file core.SiteDefin
 		return setting.Secret() && !isSealed && settingOf(old, setting.Name) == nil
 	})
 	next.site.Definition.Version, next.site.Definition.Source = update.Version, update.Source
-	if update.State = core.DefinitionWaiting; !fits {
+	switch update.State = core.DefinitionWaiting; {
+	case !fits:
 		update.State = core.DefinitionNeedsSettings
+	case 2*(next.site.CallGap()+tryPatience)+tryAnswers > checkLimit:
+		update.State, update.Reason = core.DefinitionBroken, reasonGapTooLong
 	}
 	return next, update, nil
 }
@@ -198,25 +214,33 @@ func carried(stored core.IndexerSiteRecord, have credentials, file core.SiteDefi
 
 // try asks the site with the new definition, as Test does. Nothing of it counts for the health
 // of the site, because that is the one of its copy.
-func (s *Service) try(ctx context.Context, stored core.IndexerSiteRecord, next candidate, setID string, update core.DefinitionUpdate) error {
-	offered, err := s.tryCalls(ctx, stored, next)
+func (s *Service) try(ctx context.Context, stored core.IndexerSiteRecord, next candidate, setID string, update core.DefinitionUpdate, isFirst bool) error {
+	// The first try of a file goes over a wait that Bloom set itself.
+	offered, err := s.tryCalls(ctx, stored, next, isFirst && !isAskedFor(stored.Failure))
 	if err == nil {
 		return s.swap(ctx, stored, next, setID, offered, update)
 	}
 	failed, isOfSite := errors.AsType[*core.IndexerError](err)
+	_, waits := errors.AsType[*core.IndexerPauseError](err)
 	switch {
 	case ctx.Err() != nil: // Bloom or the module stops, which says nothing about the file.
 		return context.Cause(ctx)
+	case errors.Is(err, errNoSecondOpinion):
+		update.Tries++
+		update.Reason = reasonEmpty
+		update.NextAt = new(s.now().Add(max(core.IndexerWait(update.Tries), askedWait(failed))))
 	case errors.Is(err, errFoundNothing):
 		update.State, update.Tries, update.Reason = core.DefinitionBroken, 0, reasonEmpty
-	case errors.Is(err, core.ErrIndexerBusy): // The site was not asked.
-		update.NextAt = new(s.now().Add(updateInterval))
+	case waits || errors.Is(err, core.ErrIndexerBusy): // The site was not asked.
+		before := stored.Definition.Update
+		before.NextAt = new(s.now().Add(updateInterval))
+		return s.Store.RecordDefinitionUpdate(ctx, stored.ID, stored.Revision, "", before) // As if nobody had looked.
 	case !isOfSite:
 		return err
 	case failed.Kind == core.IndexerTimeout || failed.Kind == core.IndexerUnavailable || failed.Kind == core.IndexerLimited:
 		update.Tries++
 		update.Reason = FailureReason(err)
-		update.NextAt = new(s.now().Add(max(core.IndexerWait(update.Tries), min(failed.RetryAfter, maxWait))))
+		update.NextAt = new(s.now().Add(max(core.IndexerWait(update.Tries), askedWait(failed))))
 	default:
 		update.State, update.Tries, update.Reason, update.Host = core.DefinitionBroken, 0, FailureReason(err), failed.Host
 		if next.asksMore {
@@ -226,9 +250,40 @@ func (s *Service) try(ctx context.Context, stored core.IndexerSiteRecord, next c
 	return s.Store.RecordDefinitionUpdate(ctx, stored.ID, stored.Revision, setID, update)
 }
 
+// askedWait is how long the site wants to be left alone, or 0.
+func askedWait(failed *core.IndexerError) time.Duration {
+	if failed == nil {
+		return 0
+	}
+	return min(failed.RetryAfter, maxWait)
+}
+
+// isAskedFor tells a wait that the site wants, or during which it is away, from one that Bloom
+// set because its copy does not work.
+func isAskedFor(failure *core.IndexerFailure) bool {
+	return failure != nil && slices.Contains([]core.IndexerErrorKind{core.IndexerLimited, core.IndexerUnavailable, core.IndexerTimeout}, core.IndexerErrorKind(failure.Reason))
+}
+
+// waitsForItsRepair tells that the copy of a site fails, and that a try of a newer file is due.
+// Then the try comes first. A light check would only fail again, and begin the next wait.
+func (s *Service) waitsForItsRepair(ctx context.Context, stored core.IndexerSiteRecord) bool {
+	if stored.Definition == nil || stored.Failure == nil {
+		return false
+	}
+	file, _, err := s.Definitions.File(ctx, stored.Definition.ID)
+	if err != nil || file.Checksum() == checksumOf(stored) {
+		return false
+	}
+	if last := stored.Definition.Update; file.Checksum() == last.Checksum {
+		return last.State == core.DefinitionWaiting && (last.NextAt == nil || !last.NextAt.After(s.now()))
+	}
+	_, update, err := s.candidateOf(stored, file, core.DefinitionUpdate{Checksum: file.Checksum()})
+	return err == nil && update.State == core.DefinitionWaiting
+}
+
 // tryCalls makes two calls. A good answer without any result is how a definition looks whose
-// site has changed, so then the copy has to find nothing either.
-func (s *Service) tryCalls(ctx context.Context, stored core.IndexerSiteRecord, next candidate) (core.IndexerCapabilities, error) {
+// site has changed, so then the copy has to answer well too, and find nothing either.
+func (s *Service) tryCalls(ctx context.Context, stored core.IndexerSiteRecord, next candidate, overWaits bool) (core.IndexerCapabilities, error) {
 	client, err := s.client(next.site, next.entered, s.admitTo(stored.IndexerSite))
 	if _, repeats := errors.AsType[*core.IndexerSiteFieldError](err); repeats {
 		return core.IndexerCapabilities{}, &core.IndexerError{Operation: "update", Kind: core.IndexerRejected, Err: err}
@@ -241,12 +296,13 @@ func (s *Service) tryCalls(ctx context.Context, stored core.IndexerSiteRecord, n
 	takes.Definition = next.site.Definition
 	limited, cancel := context.WithTimeout(ctx, checkLimit)
 	defer cancel()
-	offered, results, err := ask(limited, client, s.turnOf(takes, false))
+	take := s.turnOfTry(takes, overWaits)
+	offered, results, err := ask(limited, client, take)
 	if err == nil {
 		err = rightProtocol(results, next.site.Protocol)
 	}
-	if err == nil && len(results.Releases) == 0 && s.copyFinds(limited, stored) {
-		err = errFoundNothing
+	if err == nil && len(results.Releases) == 0 {
+		err = s.secondOpinion(limited, stored, take)
 	}
 	if err != nil && ctx.Err() == nil && limited.Err() != nil && !errors.Is(err, core.ErrIndexerBusy) {
 		err = &core.IndexerError{Operation: "update", Kind: core.IndexerTimeout, Err: context.DeadlineExceeded}
@@ -254,23 +310,33 @@ func (s *Service) tryCalls(ctx context.Context, stored core.IndexerSiteRecord, n
 	return offered, err
 }
 
-// copyFinds asks with the copy of the site. An error says nothing about the new definition.
-func (s *Service) copyFinds(ctx context.Context, stored core.IndexerSiteRecord) bool {
+// secondOpinion asks with the copy of the site. It returns nil only when the copy finds nothing
+// either.
+func (s *Service) secondOpinion(ctx context.Context, stored core.IndexerSiteRecord, take turn) error {
 	client, _, err := s.storedClient(stored)
 	if err != nil {
-		return false
+		return errors.Join(errNoSecondOpinion, err)
 	}
-	found := false
-	err = s.turnOf(stored.IndexerSite, false)(ctx, func(ctx context.Context) error {
-		results, callErr := client.Search(ctx, core.IndexerQuery{Mode: anyMode(stored.Capabilities)})
-		found = len(results.Releases) > 0
+	var results core.IndexerResults
+	err = take(ctx, func(ctx context.Context) error {
+		var callErr error
+		results, callErr = client.Search(ctx, core.IndexerQuery{Mode: anyMode(stored.Capabilities)})
 		return callErr
 	})
-	return err == nil && found
+	switch {
+	case errors.Is(err, core.ErrIndexerSiteChanged) || errors.Is(err, core.ErrIndexerSiteOff) || errors.Is(err, core.ErrNotFound):
+		return err
+	case err != nil:
+		return errors.Join(errNoSecondOpinion, err)
+	case len(results.Releases) > 0:
+		return errFoundNothing
+	}
+	return nil
 }
 
 // swap stores the new definition as the copy of the site, in one step. The connection stays, so
-// a download that waits goes on with its link.
+// a download that waits goes on with its link. An old failure was the one of the old copy, and
+// ends.
 func (s *Service) swap(
 	ctx context.Context, stored core.IndexerSiteRecord, next candidate, setID string, offered core.IndexerCapabilities, update core.DefinitionUpdate,
 ) error {
@@ -282,15 +348,9 @@ func (s *Service) swap(
 	if err != nil {
 		return err
 	}
-	if err := s.Store.UpdateIndexerSite(ctx, record, false); err != nil {
+	if err := s.Store.UseNewerDefinition(ctx, record, setID); err != nil {
 		return err
 	}
 	s.Logger.InfoContext(ctx, "indexer site uses a newer definition", "site_id", site.ID, "version", update.Version)
-	if err := s.Store.RecordDefinitionUpdate(ctx, site.ID, site.Revision, setID, update); err != nil {
-		return err
-	}
-	if stored.Failure == nil {
-		return nil
-	}
-	return s.noteAnswer(ctx, stored.IndexerSite, offered) // The new definition is the repair.
+	return nil
 }

@@ -375,6 +375,8 @@ type Querier interface {
 	HideDefinitionSites(ctx context.Context, neverAt time.Time) error
 	// The change of the row keeps every other claim away until the transaction ends.
 	HoldBackupSchedule(ctx context.Context, leaseToken string) (int64, error)
+	// It changes nothing, but keeps the set in use until the end of the transaction.
+	HoldDefinitionSet(ctx context.Context, setID sql.NullString) (int64, error)
 	HoldsMediaUserExpiry(ctx context.Context, arg HoldsMediaUserExpiryParams) (bool, error)
 	HoldsNotificationMessage(ctx context.Context, arg HoldsNotificationMessageParams) (bool, error)
 	// The client has something new, so nobody waits for the next look.
@@ -714,7 +716,9 @@ type Querier interface {
 	// clock of the new host can be behind.
 	SettleRestoredDownloads(ctx context.Context, arg SettleRestoredDownloadsParams) (int64, error)
 	// The sites whose copy was not compared with this set yet, or whose next try is due. One that is
-	// off, or waits after a failure, is not among them.
+	// off is not among them. One that waits after a failure is there only for the first look at this
+	// set, because the new file can be its repair, and only when the site itself did not ask for the
+	// wait, or was away.
 	SitesToUpdate(ctx context.Context, arg SitesToUpdateParams) ([]string, error)
 	StampRequestAvailabilityCheck(ctx context.Context, arg StampRequestAvailabilityCheckParams) (int64, error)
 	StartBackupSeries(ctx context.Context, series string) error

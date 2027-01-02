@@ -330,7 +330,7 @@ func (s *indexerSites) ClaimIndexerCall(ctx context.Context, claim core.IndexerC
 		})
 	}
 	if err == nil && claimed == 0 { // Only a site without a definition is in the table above.
-		claimed, err = s.claimDefinitionSite(ctx, values)
+		claimed, err = s.claimDefinitionSite(ctx, values, boolInt64(claim.IsTry))
 	}
 	if err != nil {
 		return false, fmt.Errorf("claim a call to an indexer site: %w", err)

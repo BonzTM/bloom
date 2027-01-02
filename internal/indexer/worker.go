@@ -90,6 +90,9 @@ func (s *Service) askLightly(ctx context.Context, id string, since time.Time) er
 	if err != nil {
 		return err
 	}
+	if s.waitsForItsRepair(ctx, stored) {
+		return nil
+	}
 	claim := s.newClaim(stored.IndexerSite)
 	claim.QuietSince, claim.WaitsUntil = since, claim.At
 	claimed, err := s.Store.ClaimIndexerCall(ctx, claim)

@@ -30,9 +30,31 @@ type turn func(ctx context.Context, call func(context.Context) error) error
 // later calls of a check of Bloom itself, which is not. A turn that did not come in time is
 // ErrIndexerBusy, because the site was not asked.
 func (s *Service) turnOf(site core.IndexerSite, overWaits bool) turn {
+	return s.turnFor(site, turnWish{overWaits: overWaits})
+}
+
+// turnWish is what is special about a turn.
+type turnWish struct{ overWaits, isTry bool }
+
+// turnOfTry is for the calls of a try of another definition. Each later one leaves the first
+// chance to whoever else waits for the site.
+func (s *Service) turnOfTry(site core.IndexerSite, overWaits bool) turn {
+	take, next := s.turnFor(site, turnWish{overWaits: overWaits, isTry: true}), time.Time{}
+	return func(ctx context.Context, call func(context.Context) error) error {
+		select {
+		case <-time.After(time.Until(next)):
+		case <-ctx.Done():
+			return core.ErrIndexerBusy
+		}
+		defer func() { next = time.Now().Add(site.CallGap() + tryPatience) }()
+		return take(ctx, call)
+	}
+}
+
+func (s *Service) turnFor(site core.IndexerSite, wish turnWish) turn {
 	return func(ctx context.Context, call func(context.Context) error) error {
 		started := false
-		claim, err := s.waitForTurn(ctx, site, overWaits)
+		claim, err := s.waitForTurn(ctx, site, wish)
 		if err == nil {
 			err = s.callClaimed(ctx, claim, func(ctx context.Context) error {
 				started = true
@@ -49,11 +71,12 @@ func (s *Service) turnOf(site core.IndexerSite, overWaits bool) turn {
 // waitForTurn claims the next call to a stored site. All processes share its turns. A call
 // never starts for a connection that somebody changed or deleted in the meantime. Without
 // overWaits, a site that waits after a failure is an *IndexerPauseError.
-func (s *Service) waitForTurn(ctx context.Context, site core.IndexerSite, overWaits bool) (core.IndexerCallClaim, error) {
+func (s *Service) waitForTurn(ctx context.Context, site core.IndexerSite, wish turnWish) (core.IndexerCallClaim, error) {
 	for {
 		claim := s.newClaim(site)
 		claim.QuietSince, claim.WaitsUntil = claim.At, claim.At
-		if overWaits {
+		claim.IsTry = wish.isTry
+		if wish.overWaits {
 			claim.WaitsUntil = claim.At.Add(2 * maxWait) // later than the end of every wait
 		}
 		claimed, err := s.Store.ClaimIndexerCall(ctx, claim)

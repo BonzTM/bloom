@@ -84,7 +84,7 @@ func (s *Service) countedCall(
 	if _, err := s.mayAsk(limited, site, kind); err != nil { // also without a turn
 		return err
 	}
-	claim, err := s.waitForTurn(limited, site, false)
+	claim, err := s.waitForTurn(limited, site, turnWish{})
 	if _, waits := errors.AsType[*core.IndexerPauseError](err); waits {
 		_, later := s.mayAsk(limited, site, kind) // The limit can end later than the wait.
 		return cmp.Or(later, err)

@@ -76,7 +76,8 @@ func isNeedsNewer(err error) bool {
 }
 
 // shown is what an operator sees of stored sites. One that needs a later version of Bloom has
-// no failure, also when a version before this one noted one.
+// no failure, also when a version before this one noted one. What a definition before asked for
+// is not shown.
 func (s *Service) shown(ctx context.Context, sites ...core.IndexerSite) ([]core.IndexerSite, error) {
 	for index, site := range sites {
 		if site.Definition == nil {
@@ -89,10 +90,14 @@ func (s *Service) shown(ctx context.Context, sites ...core.IndexerSite) ([]core.
 		if err != nil {
 			return nil, err
 		}
-		if _, err = readCopy(stored.DefinitionContent); isNeedsNewer(err) {
+		read, err := readCopy(stored.DefinitionContent)
+		switch {
+		case isNeedsNewer(err):
 			used := *site.Definition
 			used.NeedsNewer = true
 			sites[index].Definition, sites[index].Failure = &used, nil
+		case err == nil:
+			sites[index].Definition = withoutGoneSettings(stored, read).Definition
 		}
 	}
 	return sites, nil

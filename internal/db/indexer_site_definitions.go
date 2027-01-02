@@ -149,15 +149,15 @@ func (s *indexerSites) RetryUnreadableSites(ctx context.Context) error {
 	return nil
 }
 
-func (s *indexerSites) claimDefinitionSite(ctx context.Context, claim postgres.ClaimIndexerCallParams) (int64, error) {
+func (s *indexerSites) claimDefinitionSite(ctx context.Context, claim postgres.ClaimIndexerCallParams, isTry int64) (int64, error) {
 	if s.postgres != nil {
 		return s.postgres.ClaimDefinitionSiteCall(ctx, postgres.ClaimDefinitionSiteCallParams{
-			SiteID: claim.ID, Connection: claim.Connection, CalledAt: claim.CalledAt, UntilAt: claim.UntilAt,
+			SiteID: claim.ID, IsTry: isTry, Connection: claim.Connection, CalledAt: claim.CalledAt, UntilAt: claim.UntilAt,
 			QuietSince: claim.QuietSince, WaitsUntil: claim.WaitsUntil,
 		})
 	}
 	return s.sqlite.ClaimDefinitionSiteCall(ctx, sqlite.ClaimDefinitionSiteCallParams{
-		SiteID: claim.ID, Connection: claim.Connection, CalledAt: formatSQLiteTime(claim.CalledAt), UntilAt: formatSQLiteTime(claim.UntilAt),
+		SiteID: claim.ID, IsTry: isTry, Connection: claim.Connection, CalledAt: formatSQLiteTime(claim.CalledAt), UntilAt: formatSQLiteTime(claim.UntilAt),
 		QuietSince: formatSQLiteTime(claim.QuietSince), WaitsUntil: sqliteNullTime(claim.WaitsUntil),
 	})
 }
@@ -252,6 +252,46 @@ func (s *indexerSites) JudgeUnusableAgain(ctx context.Context) error {
 	}
 	if err != nil {
 		return fmt.Errorf("look at unusable definitions again: %w", err)
+	}
+	return nil
+}
+
+// UseNewerDefinition implements core.IndexerSiteUpdates.
+func (s *indexerSites) UseNewerDefinition(ctx context.Context, site core.IndexerSiteRecord, setID string) error {
+	if site.Definition == nil {
+		return core.ErrInvalidArgument
+	}
+	return s.together(ctx, func(s *indexerSites) error {
+		if err := s.holdDefinitionSet(ctx, setID); err != nil {
+			return err
+		}
+		if err := s.updateRow(ctx, site, false); err != nil {
+			return err
+		}
+		if err := s.changeDefinition(ctx, site); err != nil {
+			return indexerSiteWriteError("use a newer definition", err)
+		}
+		if err := s.RecordDefinitionUpdate(ctx, site.ID, site.Revision, setID, site.Definition.Update); err != nil {
+			return err
+		}
+		return s.RecordIndexerAnswer(ctx, site.ID, site.Connection, site.Capabilities)
+	})
+}
+
+func (s *indexerSites) holdDefinitionSet(ctx context.Context, setID string) error {
+	id := sql.NullString{String: setID, Valid: true}
+	var held int64
+	var err error
+	if s.postgres != nil {
+		held, err = s.postgres.HoldDefinitionSet(ctx, id)
+	} else {
+		held, err = s.sqlite.HoldDefinitionSet(ctx, id)
+	}
+	if err != nil {
+		return fmt.Errorf("hold the definition set in use: %w", err)
+	}
+	if held == 0 {
+		return core.ErrDefinitionSetChanged
 	}
 	return nil
 }

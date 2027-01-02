@@ -11,17 +11,19 @@ import (
 )
 
 const claimDefinitionSiteCall = `-- name: ClaimDefinitionSiteCall :execrows
-UPDATE indexer_site_definitions SET called_at = ?1, free_at = ?2
-WHERE site_id = ?3 AND indexer_site_definitions.free_at <= ?1
-  AND indexer_site_definitions.called_at <= ?4
+UPDATE indexer_site_definitions
+SET called_at = CASE WHEN ?1 = 0 THEN ?2 ELSE called_at END, free_at = ?3
+WHERE site_id = ?4 AND indexer_site_definitions.free_at <= ?2
+  AND indexer_site_definitions.called_at <= ?5
   AND turned_off_at IS NULL
   AND site_id IN (
       SELECT site.id FROM indexer_sites AS site
-      WHERE site.connection = ?5 AND (site.wait_until IS NULL OR site.wait_until <= ?6)
+      WHERE site.connection = ?6 AND (site.wait_until IS NULL OR site.wait_until <= ?7)
   )
 `
 
 type ClaimDefinitionSiteCallParams struct {
+	IsTry      any
 	CalledAt   string
 	UntilAt    string
 	SiteID     string
@@ -32,6 +34,7 @@ type ClaimDefinitionSiteCallParams struct {
 
 func (q *Queries) ClaimDefinitionSiteCall(ctx context.Context, arg ClaimDefinitionSiteCallParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, claimDefinitionSiteCall,
+		arg.IsTry,
 		arg.CalledAt,
 		arg.UntilAt,
 		arg.SiteID,
@@ -373,6 +376,19 @@ func (q *Queries) HideDefinitionSites(ctx context.Context, neverAt string) error
 	return err
 }
 
+const holdDefinitionSet = `-- name: HoldDefinitionSet :execrows
+UPDATE definition_source SET current_set_id = current_set_id WHERE id = 1 AND current_set_id = ?1
+`
+
+// It changes nothing, but keeps the set in use until the end of the transaction.
+func (q *Queries) HoldDefinitionSet(ctx context.Context, setID sql.NullString) (int64, error) {
+	result, err := q.db.ExecContext(ctx, holdDefinitionSet, setID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const judgeUnusableAgain = `-- name: JudgeUnusableAgain :exec
 UPDATE indexer_site_definitions SET judged_set_id = '', update_checksum = '' WHERE update_state = 'unusable'
 `
@@ -655,7 +671,9 @@ func (q *Queries) ReleaseIndexerCall(ctx context.Context, arg ReleaseIndexerCall
 const sitesToUpdate = `-- name: SitesToUpdate :many
 SELECT used.site_id FROM indexer_site_definitions AS used
 JOIN indexer_sites AS site ON site.id = used.site_id
-WHERE used.turned_off_at IS NULL AND (site.wait_until IS NULL OR site.wait_until <= ?1)
+WHERE used.turned_off_at IS NULL
+  AND (site.wait_until IS NULL OR site.wait_until <= ?1
+       OR used.judged_set_id <> ?2 AND site.failure_reason NOT IN ('limited', 'unavailable', 'timeout'))
   AND (used.judged_set_id <> ?2 OR used.update_state = 'waiting')
   AND (used.update_at IS NULL OR used.update_at <= ?1)
 ORDER BY used.site_id
@@ -667,7 +685,9 @@ type SitesToUpdateParams struct {
 }
 
 // The sites whose copy was not compared with this set yet, or whose next try is due. One that is
-// off, or waits after a failure, is not among them.
+// off is not among them. One that waits after a failure is there only for the first look at this
+// set, because the new file can be its repair, and only when the site itself did not ask for the
+// wait, or was away.
 func (q *Queries) SitesToUpdate(ctx context.Context, arg SitesToUpdateParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, sitesToUpdate, arg.NowAt, arg.SetID)
 	if err != nil {

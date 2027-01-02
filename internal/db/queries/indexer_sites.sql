@@ -122,7 +122,8 @@ WHERE site_id = sqlc.arg(site_id) AND definition_id = sqlc.arg(definition_id);
 SELECT content FROM indexer_site_definitions WHERE site_id = sqlc.arg(site_id);
 
 -- name: ClaimDefinitionSiteCall :execrows
-UPDATE indexer_site_definitions SET called_at = sqlc.arg(called_at), free_at = sqlc.arg(until_at)
+UPDATE indexer_site_definitions
+SET called_at = CASE WHEN sqlc.arg(is_try) = 0 THEN sqlc.arg(called_at) ELSE called_at END, free_at = sqlc.arg(until_at)
 WHERE site_id = sqlc.arg(site_id) AND indexer_site_definitions.free_at <= sqlc.arg(called_at)
   AND indexer_site_definitions.called_at <= sqlc.arg(quiet_since)
   AND turned_off_at IS NULL
@@ -144,11 +145,15 @@ UPDATE indexer_site_definitions SET turned_off_at = NULL, called_at = sqlc.arg(l
 WHERE site_id = sqlc.arg(site_id) AND turned_off_at IS NOT NULL;
 
 -- The sites whose copy was not compared with this set yet, or whose next try is due. One that is
--- off, or waits after a failure, is not among them.
+-- off is not among them. One that waits after a failure is there only for the first look at this
+-- set, because the new file can be its repair, and only when the site itself did not ask for the
+-- wait, or was away.
 -- name: SitesToUpdate :many
 SELECT used.site_id FROM indexer_site_definitions AS used
 JOIN indexer_sites AS site ON site.id = used.site_id
-WHERE used.turned_off_at IS NULL AND (site.wait_until IS NULL OR site.wait_until <= sqlc.arg(now_at))
+WHERE used.turned_off_at IS NULL
+  AND (site.wait_until IS NULL OR site.wait_until <= sqlc.arg(now_at)
+       OR used.judged_set_id <> sqlc.arg(set_id) AND site.failure_reason NOT IN ('limited', 'unavailable', 'timeout'))
   AND (used.judged_set_id <> sqlc.arg(set_id) OR used.update_state = 'waiting')
   AND (used.update_at IS NULL OR used.update_at <= sqlc.arg(now_at))
 ORDER BY used.site_id;
@@ -166,6 +171,10 @@ SET judged_set_id = sqlc.arg(set_id), update_state = sqlc.arg(state), update_che
     update_host = sqlc.arg(host), update_tries = sqlc.arg(tries), update_at = sqlc.narg(next_at)
 WHERE site_id = sqlc.arg(site_id)
   AND site_id IN (SELECT id FROM indexer_sites WHERE revision = sqlc.arg(revision));
+
+-- It changes nothing, but keeps the set in use until the end of the transaction.
+-- name: HoldDefinitionSet :execrows
+UPDATE definition_source SET current_set_id = current_set_id WHERE id = 1 AND current_set_id = sqlc.arg(set_id);
 
 -- A file that this version could not use can be one for the next version.
 -- name: JudgeUnusableAgain :exec

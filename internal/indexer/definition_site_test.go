@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -44,7 +45,12 @@ search:
 // definitionShelf is the set in use. Its entry "version" is no file, but names the set.
 type definitionShelf map[string]string
 
+// shelfLock is for a set that changes while Bloom reads it.
+var shelfLock sync.RWMutex
+
 func (s definitionShelf) Set(context.Context) (core.DefinitionSet, error) {
+	shelfLock.RLock()
+	defer shelfLock.RUnlock()
 	return core.DefinitionSet{ID: "set-" + s["version"], Version: cmp.Or(s["version"], "v1"), Address: "https://sets.test/set.zip"}, nil
 }
 
@@ -53,7 +59,9 @@ func (s definitionShelf) File(ctx context.Context, siteID string) (core.SiteDefi
 	if err != nil {
 		return core.SiteDefinition{}, set, err
 	}
+	shelfLock.RLock()
 	text, ok := s[siteID]
+	shelfLock.RUnlock()
 	if !ok {
 		return core.SiteDefinition{}, set, core.ErrNotFound
 	}

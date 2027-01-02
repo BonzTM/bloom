@@ -203,6 +203,11 @@ type IndexerSiteUpdates interface {
 	ClaimDefinitionUpdate(ctx context.Context, siteID string, now, until time.Time) (bool, error)
 	// RecordDefinitionUpdate returns ErrIndexerSiteChanged when the site has another revision.
 	RecordDefinitionUpdate(ctx context.Context, siteID string, revision int64, setID string, update DefinitionUpdate) error
+	// UseNewerDefinition stores the site with its newer definition, and that it is current, in one
+	// step. The connection stays, and the failure of the old definition ends. It returns
+	// ErrDefinitionSetChanged when another set is in use by now, and ErrIndexerSiteChanged when
+	// the site has another revision than the one before.
+	UseNewerDefinition(ctx context.Context, site IndexerSiteRecord, setID string) error
 	// JudgeUnusableAgain is for the start of a version that can know more.
 	JudgeUnusableAgain(ctx context.Context) error
 }
@@ -211,6 +216,9 @@ type IndexerSiteUpdates interface {
 type IndexerCallClaim struct {
 	SiteID     string
 	Connection int64
+	// IsTry is a call with a definition that is not the one of the site yet. It does not count as
+	// the last call of the site.
+	IsTry bool
 	// Gap is how long the site is left alone after the call.
 	Gap time.Duration
 	// At is when the call starts, and Until when the claim ends by itself.

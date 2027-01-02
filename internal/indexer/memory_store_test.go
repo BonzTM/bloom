@@ -11,12 +11,13 @@ import (
 
 // memoryStore follows the rules of the real store, which its own suite proves.
 type memoryStore struct {
-	mu     sync.Mutex
-	rows   map[string]core.IndexerSiteRecord
-	called map[string]time.Time
-	free   map[string]time.Time
-	uses   []core.IndexerUse
-	judged map[string]string // The set that each site was compared with.
+	mu       sync.Mutex
+	rows     map[string]core.IndexerSiteRecord
+	called   map[string]time.Time
+	free     map[string]time.Time
+	uses     []core.IndexerUse
+	judged   map[string]string // The set that each site was compared with.
+	setInUse func() string     // Nil is the set of every swap.
 	// lookTime lets two processes find the same sites due before one of them claims any.
 	lookTime time.Duration
 }
@@ -97,7 +98,9 @@ func (s *memoryStore) ClaimIndexerCall(_ context.Context, claim core.IndexerCall
 		row.Off || waits(row, claim.WaitsUntil) {
 		return false, nil
 	}
-	s.called[id], s.free[id] = claim.At, claim.Until
+	if s.free[id] = claim.Until; !claim.IsTry {
+		s.called[id] = claim.At
+	}
 	return true, nil
 }
 
@@ -218,7 +221,10 @@ func (s *memoryStore) SitesToUpdate(_ context.Context, setID string, now time.Ti
 	defer s.mu.Unlock()
 	var due []string
 	for id, row := range s.rows {
-		if row.Definition == nil || row.Off || waits(row, now) {
+		if row.Definition == nil || row.Off {
+			continue
+		}
+		if waits(row, now) && (s.judged[id] == setID || slices.Contains([]string{"limited", "unavailable", "timeout"}, row.Failure.Reason)) {
 			continue
 		}
 		update := row.Definition.Update
@@ -260,6 +266,19 @@ func (s *memoryStore) RecordDefinitionUpdate(_ context.Context, id string, revis
 	}
 	s.rows[id], s.judged[id] = row, setID
 	return nil
+}
+
+func (s *memoryStore) UseNewerDefinition(ctx context.Context, site core.IndexerSiteRecord, setID string) error {
+	if s.setInUse != nil && s.setInUse() != setID {
+		return core.ErrDefinitionSetChanged
+	}
+	if err := s.UpdateIndexerSite(ctx, site, false); err != nil {
+		return err
+	}
+	if err := s.RecordDefinitionUpdate(ctx, site.ID, site.Revision, setID, site.Definition.Update); err != nil {
+		return err
+	}
+	return s.RecordIndexerAnswer(ctx, site.ID, site.Connection, site.Capabilities)
 }
 
 func (s *memoryStore) JudgeUnusableAgain(context.Context) error {

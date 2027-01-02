@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,6 +56,7 @@ func runDefinitionSiteEngineTests(t *testing.T, pool *sql.DB, driver config.Driv
 		"keeps its definition":                  {store, withoutPool(testSiteKeepsItsDefinition)},
 		"SD-12 an older version sees it as off": {store, testOlderVersionSeesOff},
 		"SD-7 stands to the set in use":         {store, withoutPool(testDefinitionUpdates)},
+		"SD-7 takes the newer definition":       {store, testUseNewerDefinition},
 		"SD-12 tried again after an upgrade":    {store, withoutPool(testUnreadableSiteIsTriedAgain)},
 	} {
 		t.Run("indexer site with a definition: "+name, func(t *testing.T) {
@@ -270,6 +272,26 @@ func testDefinitionUpdates(t *testing.T, store db.IndexerSiteStore) {
 		}
 	}
 	due("set-1", now, site.ID)
+	// A wait that the site did not ask for does not hold the first look at a set.
+	for reason, isDue := range map[string]bool{"unauthorized": true, "malformed": true, "limited": false, "unavailable": false, "timeout": false} {
+		if err := store.RecordIndexerFailure(t.Context(), waits.ID, 0, core.IndexerFailure{Count: 1, Since: now, Reason: reason, WaitUntil: now.Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := store.SitesToUpdate(t.Context(), "set-1", now); err != nil || slices.Contains(got, waits.ID) != isDue {
+			t.Errorf("after %s: %q, %v, want it due: %t", reason, got, err, isDue)
+		}
+	}
+	// It holds the next try of the same set.
+	if err := store.RecordIndexerFailure(t.Context(), waits.ID, 0, core.IndexerFailure{Count: 1, Since: now, Reason: "unauthorized", WaitUntil: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordDefinitionUpdate(t.Context(), waits.ID, 1, "set-1", core.DefinitionUpdate{State: core.DefinitionWaiting, Checksum: "beef"}); err != nil {
+		t.Fatal(err)
+	}
+	due("set-1", now, site.ID)
+	if err := store.RecordIndexerFailure(t.Context(), waits.ID, 0, core.IndexerFailure{Count: 1, Since: now, Reason: "limited", WaitUntil: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
 	claim(now, true)
 	claim(now, false)
 	due("set-1", now)
@@ -313,4 +335,68 @@ func testDefinitionUpdates(t *testing.T, store db.IndexerSiteStore) {
 		t.Fatal(err)
 	}
 	due("set-1", next, site.ID)
+}
+
+// The copy, what Bloom knows about it, and the end of the old failure come together, and only
+// for the set that is in use.
+func testUseNewerDefinition(t *testing.T, pool *sql.DB, store db.IndexerSiteStore) {
+	t.Helper()
+	const inUse, before = "00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2"
+	exec := func(statement string) {
+		t.Helper()
+		if _, err := pool.ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("DELETE FROM definition_source")
+	for _, id := range []string{inUse, before} {
+		exec("INSERT INTO definition_sets (id, address, version, sha256, added_at) VALUES ('" + id + "', '', '1', '" + strings.Repeat("a", 64) + "', '2027-01-01T12:00:00.000000Z')")
+	}
+	exec("INSERT INTO definition_source (id, current_set_id, previous_set_id) VALUES (1, '" + inUse + "', '" + before + "')")
+	defer exec("DELETE FROM definition_sets WHERE id IN ('" + inUse + "', '" + before + "')")
+	defer exec("DELETE FROM definition_source")
+
+	site := withDefinition(newIndexerSite(t, "Site"))
+	createIndexerSite(t, store, site)
+	now := siteStart.Add(time.Hour)
+	if err := store.RecordIndexerFailure(t.Context(), site.ID, 0, core.IndexerFailure{Count: 3, Since: now, Reason: "malformed", WaitUntil: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	// A try takes the turn, and does not count as a call of the site.
+	claim := core.IndexerCallClaim{SiteID: site.ID, IsTry: true, At: now, Until: now.Add(time.Minute), QuietSince: now, WaitsUntil: now.Add(2 * time.Hour)}
+	if claimed, err := store.ClaimIndexerCall(t.Context(), claim); err != nil || !claimed {
+		t.Errorf("the turn of a try: %t, %v", claimed, err)
+	}
+	var calledAt string
+	if err := pool.QueryRowContext(t.Context(), "SELECT CAST(called_at AS TEXT) FROM indexer_site_definitions").Scan(&calledAt); err != nil || strings.Contains(calledAt, "13:00") {
+		t.Errorf("the last call was at %s, %v", calledAt, err)
+	}
+	claim.IsTry = false
+	if claimed, err := store.ClaimIndexerCall(t.Context(), claim); err != nil || claimed {
+		t.Errorf("another call during the try: %t, %v", claimed, err)
+	}
+
+	newer := *site.Definition
+	newer.Version, newer.Update = "2", core.DefinitionUpdate{Checksum: "beef", Version: "2"}
+	next := site
+	next.Definition, next.DefinitionContent, next.Revision, next.UpdatedAt = &newer, []byte("id: alpha\nnew: 1"), 2, now
+	if err := store.UseNewerDefinition(t.Context(), next, before); !errors.Is(err, core.ErrDefinitionSetChanged) {
+		t.Errorf("for a set that is not in use: %v", err)
+	}
+	if got, err := store.GetIndexerSite(t.Context(), site.ID); err != nil || got.Revision != 1 || got.Failure == nil || got.Definition.Version != "abc" {
+		t.Errorf("after the refusal: %+v, %v", got, err)
+	}
+	if err := store.UseNewerDefinition(t.Context(), next, inUse); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetIndexerSite(t.Context(), site.ID)
+	if err != nil || got.Revision != 2 || got.Connection != 0 || got.Failure != nil || !reflect.DeepEqual(got.Definition, &newer) || string(got.DefinitionContent) != string(next.DefinitionContent) {
+		t.Errorf("stored %+v with %+v, %v", got, got.Definition, err)
+	}
+	if due, err := store.SitesToUpdate(t.Context(), inUse, now.Add(time.Hour)); err != nil || len(due) != 0 {
+		t.Errorf("due again: %q, %v", due, err)
+	}
+	if err := store.UseNewerDefinition(t.Context(), next, inUse); !errors.Is(err, core.ErrIndexerSiteChanged) {
+		t.Errorf("a second time: %v", err)
+	}
 }
