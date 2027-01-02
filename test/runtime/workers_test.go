@@ -200,9 +200,9 @@ func newSite(ctx context.Context, t *testing.T, engine, name, binary string, mor
 	}
 	s := &site{binary: binary, evidence: filepath.Join(*evidence, name), repeatSync: *repeatSync || (*older != "" && binary == *older)}
 	must(os.MkdirAll(s.evidence, 0o700))
-	var err error
-	s.database, err = harness.NewDatabase(ctx, engine, t.TempDir())
-	t.Cleanup(func() { closeIt(t, s.database.Close) })
+	database, err := harness.NewDatabase(ctx, engine, t.TempDir())
+	t.Cleanup(func() { closeIt(t, database.Close) }) // A check can give the site another one.
+	s.database = database
 	must(err)
 	s.jellyfin, err = standin.NewJellyfin(ctx, *address)
 	must(err)
