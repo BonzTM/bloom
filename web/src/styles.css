@@ -952,6 +952,18 @@ textarea::placeholder {
   color: var(--text-muted);
 }
 
+/* What cannot be changed right now looks sunken, and its text stays readable. Only the
+   colour, so a select keeps its arrow. */
+input:disabled,
+select:disabled,
+textarea:disabled {
+  background-color: var(--bg-sunken);
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 1;
+}
+
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
