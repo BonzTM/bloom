@@ -148,7 +148,7 @@ type foundRelease struct {
 func (s *downloadSite) findReleases(ctx context.Context, t *testing.T, want int) {
 	t.Helper()
 	found := 0
-	s.eachResult(ctx, t, func(one foundRelease) {
+	s.eachResult(ctx, t, anyRelease, func(one foundRelease) {
 		found++
 		if strings.HasPrefix(one.Title, "Release ") { // Other sites have releases with one title.
 			s.releases[one.Protocol] = append(s.releases[one.Protocol], one.Title+"|"+one.ID)
@@ -159,11 +159,13 @@ func (s *downloadSite) findReleases(ctx context.Context, t *testing.T, want int)
 	}
 }
 
+var anyRelease = object{"kind": "text", "text": "release"}
+
 // eachResult searches, and reads every page of the results.
-func (s *downloadSite) eachResult(ctx context.Context, t *testing.T, use func(foundRelease)) {
+func (s *downloadSite) eachResult(ctx context.Context, t *testing.T, query object, use func(foundRelease)) {
 	t.Helper()
 	var search releaseSearch
-	s.do(ctx, t, http.StatusAccepted, "download-search", http.MethodPost, "/indexers/searches", object{"kind": "text", "text": "release"}, &search)
+	s.do(ctx, t, http.StatusAccepted, "download-search", http.MethodPost, "/indexers/searches", query, &search)
 	s.wait(ctx, t, shortPass, "the search", func(ctx context.Context) error {
 		if err := s.api.Expect(ctx, http.StatusOK, "download-search", http.MethodGet, "/indexers/searches/"+search.ID, nil, &search); err != nil || search.Finished {
 			return err
@@ -657,8 +659,13 @@ func (s *site) leaveBlocked(ctx context.Context, t *testing.T) {
 // found searches again, and returns the result of one site with this title.
 func (s *downloadSite) found(ctx context.Context, t *testing.T, site, title string) foundRelease {
 	t.Helper()
+	return s.foundFor(ctx, t, anyRelease, site, title)
+}
+
+func (s *downloadSite) foundFor(ctx context.Context, t *testing.T, query object, site, title string) foundRelease {
+	t.Helper()
 	var match foundRelease
-	s.eachResult(ctx, t, func(one foundRelease) {
+	s.eachResult(ctx, t, query, func(one foundRelease) {
 		if one.SiteName == site && one.Title == title {
 			match = one
 		}

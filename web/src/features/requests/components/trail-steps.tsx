@@ -93,11 +93,15 @@ export function TrailRequest({
           {statusLabel(item.status)}
         </span>
       </h2>
-      <ol className="trail-steps" aria-label="Steps">
-        {item.steps.map((step, index) => (
-          <Step key={index} step={step} />
-        ))}
-      </ol>
+      <StepList
+        steps={item.steps.map((step) => ({
+          what: describeStep(step),
+          why: explainStep(step),
+          isProblem: PROBLEMS.has(step.step),
+          at: step.at,
+          last_at: step.last_at,
+        }))}
+      />
       {item.status === "processing" ? (
         <RequestProgress
           accountId={accountId}
@@ -110,27 +114,59 @@ export function TrailRequest({
   );
 }
 
-function Step({ step }: Readonly<{ step: TrailStep }>): ReactNode {
-  const explanation = explainStep(step);
+type StepView = Readonly<{
+  what: string;
+  why: string | undefined;
+  isProblem: boolean;
+  at?: string | undefined;
+  last_at?: string | undefined;
+}>;
+
+// The steps of a request or of a download, oldest first, each with its time.
+export function StepList({
+  steps,
+}: Readonly<{ steps: readonly StepView[] }>): ReactNode {
   return (
-    <li className={PROBLEMS.has(step.step) ? "trail-problem" : undefined}>
-      <span className="trail-what">{describeStep(step)}</span>
+    <ol className="trail-steps" aria-label="Steps">
+      {steps.map((step, index) => (
+        <li
+          key={index}
+          className={step.isProblem ? "trail-problem" : undefined}
+        >
+          <span className="trail-what">{step.what}</span>
+          <StepTime at={step.at} last_at={step.last_at} />
+          {step.why === undefined ? null : (
+            <span className="row-detail">{step.why}</span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function StepTime({
+  at,
+  last_at: last,
+}: Pick<StepView, "at" | "last_at">): ReactNode {
+  if (at === undefined && last !== undefined) {
+    return (
       <span className="row-detail">
-        {step.at === undefined ? (
-          "Time not recorded"
-        ) : (
-          <time dateTime={step.at}>{formatExact(step.at)}</time>
-        )}
-        {step.last_at === undefined ? null : (
-          <>
-            , last seen{" "}
-            <time dateTime={step.last_at}>{formatExact(step.last_at)}</time>
-          </>
-        )}
+        Last seen <time dateTime={last}>{formatExact(last)}</time>
       </span>
-      {explanation === undefined ? null : (
-        <span className="row-detail">{explanation}</span>
+    );
+  }
+  return (
+    <span className="row-detail">
+      {at === undefined ? (
+        "Time not recorded"
+      ) : (
+        <time dateTime={at}>{formatExact(at)}</time>
       )}
-    </li>
+      {last === undefined ? null : (
+        <>
+          , last seen <time dateTime={last}>{formatExact(last)}</time>
+        </>
+      )}
+    </span>
   );
 }

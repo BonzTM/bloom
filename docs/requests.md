@@ -98,6 +98,25 @@ The page is the same for all requests for one title.
 - A request from before this record has the times that Bloom still knows. "Time not recorded" stands
   for the others.
 
+**Download** on the same page is what Bloom itself [sent for this title](download-clients.md#send-a-release).
+It says when somebody chose the release, when the client got it, and what became of it: finished, failed,
+missing, removed, paused, handled, sent once more, or blocked. A failed step names the client or the site that
+failed. When somebody sends a release once more, both attempts are one download, in the order of time.
+
+| Who | What they see |
+|---|---|
+| a person with an own request | steps and times, without any name. For a series, only the seasons of their requests and downloads for the whole series |
+| `requests.approve` | every download for the title, with the client or the site |
+| `requests.approve` and `downloads.manage` | also the release and its folder, as long as its files can be there |
+
+- Bloom knows the title when somebody searched from the page of a movie or a series. A download from a
+  [free search](indexers.md#find-releases) has no title, so it is only under **Downloads**.
+- While Bloom loads a title itself, the steps do not say that the download manager has no download. A job
+  whose client you removed does not count for that, because Bloom learns nothing about it any more. When
+  Bloom no longer loads the title, it can take an hour until the steps say so again.
+- The steps stay when you remove the client, and while the download module is off.
+- A page has the newest 50 downloads, and says when there are older ones.
+
 The same steps are in the API: `GET /api/v1/titles/{kind}/tmdb/{number}/trail`.
 
 ## When a title is available

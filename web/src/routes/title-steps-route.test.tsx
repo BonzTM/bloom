@@ -3,6 +3,7 @@ import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import type {
   TitleTrail,
+  TrailDownload,
   TrailItem,
   TrailStep,
 } from "../features/requests/api/trail-schemas.js";
@@ -33,7 +34,13 @@ function item(steps: TrailStep[], change: Partial<TrailItem> = {}): TrailItem {
 function serve(trail: Partial<TitleTrail>): void {
   server.use(
     http.get("*/api/v1/titles/:kind/tmdb/:id/trail", () =>
-      HttpResponse.json({ items: [], truncated: false, ...trail }),
+      HttpResponse.json({
+        items: [],
+        truncated: false,
+        downloads: [],
+        downloads_truncated: false,
+        ...trail,
+      }),
     ),
   );
 }
@@ -164,5 +171,153 @@ describe("OP-2 steps of a request", () => {
     expect(
       await screen.findByRole("heading", { name: "Access denied" }),
     ).toBeVisible();
+  });
+});
+
+const CLIENT = {
+  kind: "download_client",
+  id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  name: "SABnzbd",
+} as const;
+const LATER = "2027-02-02T12:00:00Z";
+
+function download(change: Partial<TrailDownload> = {}): TrailDownload {
+  return {
+    title: "Heat",
+    year: 1995,
+    steps: [
+      { step: "download_waits", at: AT },
+      { step: "download_sent", at: AT },
+      { step: "download_failed", at: LATER },
+    ],
+    ...change,
+  };
+}
+
+describe("OP-1 and OP-2 steps of a download", () => {
+  it("shows an approver which client failed, and no release", async () => {
+    setMockPermissions(["requests.approve"]);
+    serve({
+      downloads: [
+        download({
+          season: 2,
+          episode: 3,
+          steps: [
+            { step: "download_waits", at: AT, connection: CLIENT },
+            { step: "download_sent", connection: CLIENT },
+            { step: "download_failed", at: LATER, connection: CLIENT },
+            { step: "download_retried", at: LATER, connection: CLIENT },
+            { step: "download_waits", at: LATER, connection: CLIENT },
+            {
+              step: "download_not_sent",
+              at: LATER,
+              failure: "not_found",
+              connection: { kind: "indexer_site", id: "s", name: "My site" },
+            },
+          ],
+        }),
+      ],
+      downloads_truncated: true,
+    });
+    renderApp("/requests/movies/949/steps");
+    expect(
+      await screen.findByRole("heading", { name: "Steps of Heat (1995)" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Download of Season 2, episode 3" }),
+    ).toBeVisible();
+    const [time, later] = [formatExact(AT), formatExact(LATER)];
+    expect(await steps()).toEqual([
+      `Release chosen${time}`,
+      "Sent to SABnzbdTime not recorded",
+      `Failed at SABnzbd${later}`,
+      `Sent once more${later}`,
+      `Release chosen${later}`,
+      `Could not be sent: My site${later}It does not have the release any more.`,
+    ]);
+    expect(screen.getByText("Older downloads are not shown.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Open Downloads" })).toBeNull();
+  });
+
+  it("says what happened to the files of a removed job", async () => {
+    setMockPermissions(["requests.approve"]);
+    serve({
+      downloads: [
+        download({
+          steps: [
+            {
+              step: "download_removed_with_files",
+              at: AT,
+              connection: CLIENT,
+            },
+            {
+              step: "download_removed_to_trash",
+              at: LATER,
+              connection: CLIENT,
+            },
+            { step: "download_paused", at: LATER, connection: CLIENT },
+          ],
+        }),
+      ],
+    });
+    renderApp("/requests/movies/949/steps");
+    await screen.findByRole("heading", { name: "Download" });
+    expect(await steps()).toEqual([
+      `Removed from SABnzbd with its files${formatExact(AT)}`,
+      `Removed from SABnzbd, files in its trash${formatExact(LATER)}`,
+      `Paused by Bloom at SABnzbd${formatExact(LATER)}`,
+    ]);
+  });
+
+  it("shows a member steps and times only", async () => {
+    setMockPermissions(["requests.read.own"]);
+    serve({
+      items: [item([{ step: "requested", at: AT }])],
+      downloads: [
+        download({
+          steps: [
+            { step: "download_waits", at: AT, failure: "unreachable" },
+            { step: "download_runs", last_at: LATER },
+            { step: "download_stopped" },
+            { step: "download_paused", at: LATER },
+          ],
+        }),
+      ],
+    });
+    renderApp("/requests/movies/949/steps");
+    await screen.findByRole("heading", { name: "Download" });
+    const lists = screen.getAllByRole("list", { name: "Steps" });
+    const texts = lists.map((list) =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((entry) => entry.textContent),
+    );
+    expect(texts).toHaveLength(2);
+    expect(texts[1]).toEqual([
+      `Waits to be sent${formatExact(AT)}It did not answer.`,
+      `In progress at the download clientLast seen ${formatExact(LATER)}`,
+      "The download client waits for a personTime not recorded",
+      `Paused${formatExact(LATER)}`,
+    ]);
+  });
+
+  it("shows who manages downloads the release, its folder, and the way to it", async () => {
+    setMockPermissions(["requests.approve", "downloads.manage"]);
+    serve({
+      downloads: [
+        download({
+          id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          release: "Heat.1995.1080p",
+          folder: "/data/heat",
+        }),
+      ],
+    });
+    renderApp("/requests/movies/949/steps");
+    expect(
+      await screen.findByText(/Heat\.1995\.1080p in \/data\/heat/),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Open Downloads" }),
+    ).toHaveAttribute("href", "/downloads");
   });
 });
