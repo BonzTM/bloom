@@ -33,6 +33,7 @@ import { useSiteForm } from "../features/indexers/hooks/available-sites-queries.
 import {
   useIndexerSites,
   useRemoveIndexerSite,
+  useRetrySiteUpdate,
   useSaveIndexerSite,
   useSwitchIndexerSite,
   useTestIndexerSite,
@@ -60,16 +61,20 @@ export default function IndexersRoute(): ReactNode {
   );
 }
 
+// The site to change, and whether its newer definition is under review.
+type Subject = Readonly<{ site: IndexerSite; newer: boolean }>;
+
 function IndexersPage({
   accountId,
 }: Readonly<{ accountId: string }>): ReactNode {
   const test = useTestIndexerSite(accountId);
   const remove = useRemoveIndexerSite(accountId);
   const change = useSwitchIndexerSite(accountId);
+  const again = useRetrySiteUpdate(accountId);
   const moduleOn = useModuleOn(accountId, "indexers");
   const sites = useIndexerSites(accountId, moduleOn);
-  const flow = useCreateFlow<IndexerSite>(NOTHING_SENT);
-  const denial = [sites, test, remove, change]
+  const flow = useCreateFlow<Subject>(NOTHING_SENT);
+  const denial = [sites, test, remove, change, again]
     .map(({ error }) => accessDenial(error))
     .find((found) => found !== undefined);
   useSessionRecheck(
@@ -79,6 +84,7 @@ function IndexersPage({
       test.submittedAt,
       remove.submittedAt,
       change.submittedAt,
+      again.submittedAt,
     ),
   );
   if (denial === "forbidden") {
@@ -90,7 +96,7 @@ function IndexersPage({
   const items = sites.data?.pages.flatMap((page) => page.items) ?? [];
   const isEmpty = sites.data !== undefined && items.length === 0;
   const button = <CreateButton flow={flow}>Add site</CreateButton>;
-  const subject = flow.draft?.subject;
+  const { site: subject, newer = false } = flow.draft?.subject ?? {};
   // A test says nothing about a site that was changed or removed after it.
   const tested = test.variables;
   const isCurrent = items.some(
@@ -107,7 +113,11 @@ function IndexersPage({
         <CreatePanel
           key={flow.draft.key}
           heading={
-            subject === undefined ? "Add a site" : `Change ${subject.name}`
+            subject === undefined
+              ? "Add a site"
+              : newer
+                ? `Review the newer definition of ${subject.name}`
+                : `Change ${subject.name}`
           }
         >
           {subject === undefined ? (
@@ -144,6 +154,7 @@ function IndexersPage({
               accountId={accountId}
               definitionId={subject.definition.id}
               site={subject}
+              newer={newer}
               onSaved={flow.finish}
               onCancel={flow.cancel}
             />
@@ -176,7 +187,9 @@ function IndexersPage({
             ) : null}
             <TestResult test={test} isCurrent={isCurrent} />
             <ActionFailed
-              summary={describeSiteError(change.error ?? remove.error)}
+              summary={describeSiteError(
+                change.error ?? remove.error ?? again.error,
+              )}
             />
             {isEmpty ? (
               <EmptyState action={button}>
@@ -189,7 +202,17 @@ function IndexersPage({
                 testing={test.isPending ? test.variables.id : undefined}
                 removing={remove.isPending ? remove.variables.id : undefined}
                 switching={change.isPending ? change.variables.id : undefined}
-                onEdit={flow.open}
+                onEdit={(site) => {
+                  flow.open({ site, newer: false });
+                }}
+                onReview={(site) => {
+                  flow.open({ site, newer: true });
+                }}
+                onTryAgain={(site) => {
+                  if (!again.isPending) {
+                    again.mutate(site);
+                  }
+                }}
                 onSwitch={(site) => {
                   change.mutate(site);
                 }}
@@ -256,13 +279,15 @@ function SiteEditor(props: EditorProps): ReactNode {
 
 function DefinitionSiteEditor({
   definitionId,
+  newer = false,
   ...props
-}: EditorProps & Readonly<{ definitionId: string }>): ReactNode {
+}: EditorProps &
+  Readonly<{ definitionId: string; newer?: boolean }>): ReactNode {
   const { accountId, site, onCancel } = props;
   const [outdated, setOutdated] = useState<string>();
   const form = useSiteForm(
     accountId,
-    site === undefined ? { definitionId } : { siteId: site.id },
+    site === undefined ? { definitionId } : { siteId: site.id, newer },
   );
   useSessionRecheck(
     accessDenial(form.error) !== undefined,
@@ -296,6 +321,7 @@ function DefinitionSiteEditor({
       <DefinitionSiteSaver
         {...props}
         form={data}
+        newer={newer}
         onReopen={() => {
           setOutdated(data.definition_checksum);
           void form.refetch();
@@ -319,15 +345,21 @@ function ReopenedNote(): ReactNode {
 
 function DefinitionSiteSaver({
   form,
+  newer,
   onReopen,
   ...props
 }: EditorProps &
-  Readonly<{ form: SiteFormFields; onReopen: () => void }>): ReactNode {
+  Readonly<{
+    form: SiteFormFields;
+    newer: boolean;
+    onReopen: () => void;
+  }>): ReactNode {
   const save = useSiteSave(props);
   return (
     <DefinitionSiteForm
       form={form}
       site={props.site}
+      newer={newer}
       pending={save.isPending}
       serverError={save.error}
       onSubmit={save.save}

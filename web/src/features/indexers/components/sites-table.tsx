@@ -4,6 +4,7 @@ import { useNow } from "../../../lib/react/use-now.js";
 import { ConfirmControls } from "../../requests/components/confirm-controls.js";
 import type { IndexerSite } from "../api/indexer-schemas.js";
 import { describeCheck } from "./indexer-errors.js";
+import { canTryAgain, needsReview, SiteUpdate } from "./site-update.js";
 import { limitText, mediaText, protocolLabel } from "./indexer-format.js";
 
 type SitesTableProps = Readonly<{
@@ -16,6 +17,8 @@ type SitesTableProps = Readonly<{
   onTest: (site: IndexerSite) => void;
   onRemove: (site: IndexerSite) => void;
   onSwitch: (site: IndexerSite) => void;
+  onReview: (site: IndexerSite) => void;
+  onTryAgain: (site: IndexerSite) => void;
 }>;
 
 export function SitesTable({
@@ -27,10 +30,12 @@ export function SitesTable({
   onTest,
   onRemove,
   onSwitch,
+  onReview,
+  onTryAgain,
 }: SitesTableProps): ReactNode {
   return (
     <div
-      className="table-scroll"
+      className="table-scroll indexers-table"
       role="region"
       aria-label="Indexers table"
       tabIndex={0}
@@ -53,6 +58,9 @@ export function SitesTable({
                 {site.name} <SiteBadge site={site} />
                 <span className="row-detail">{site.address}</span>
                 <SiteFailure site={site} />
+                {site.definition?.update === undefined ? null : (
+                  <SiteUpdate update={site.definition.update} />
+                )}
                 {site.has_api_key || site.definition !== undefined ? null : (
                   <span className="row-detail">Without an API key</span>
                 )}
@@ -76,6 +84,33 @@ export function SitesTable({
               </td>
               <td>
                 <span className="row-actions">
+                  {needsReview(site) ? (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => {
+                        onReview(site);
+                      }}
+                    >
+                      Review{" "}
+                      <span className="visually-hidden">
+                        the newer definition of {site.name}
+                      </span>
+                    </button>
+                  ) : null}
+                  {canTryAgain(site) ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onTryAgain(site);
+                      }}
+                    >
+                      Try again{" "}
+                      <span className="visually-hidden">
+                        the newer definition of {site.name}
+                      </span>
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => {

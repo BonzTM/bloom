@@ -29,7 +29,8 @@ type indexerSites interface {
 	Test(ctx context.Context, id string) (core.IndexerSite, error)
 	Switch(ctx context.Context, id string, on bool) (core.IndexerSite, error)
 	// Form is for a site with a definition.
-	Form(ctx context.Context, id string) (sets.SiteForm, error)
+	Form(ctx context.Context, id string, newer bool) (sets.SiteForm, error)
+	TryUpdateAgain(ctx context.Context, id string) (core.IndexerSite, error)
 }
 
 type indexerSiteRequest struct {
@@ -102,7 +103,9 @@ type definitionUpdateResponse struct {
 	Source  string                     `json:"source,omitempty"`
 	Reason  string                     `json:"reason,omitempty"`
 	Host    string                     `json:"host,omitempty"`
-	NextAt  *time.Time                 `json:"next_at,omitempty"`
+	// Address is the new one of a site that has moved.
+	Address string     `json:"address,omitempty"`
+	NextAt  *time.Time `json:"next_at,omitempty"`
 }
 
 // indexerFailureResponse is why the last calls of a site failed.
@@ -139,6 +142,9 @@ func indexerSiteDTO(site core.IndexerSite) indexerSiteResponse {
 		if update := used.Update; update.State != core.DefinitionCurrent {
 			response.Definition.Update = &definitionUpdateResponse{
 				State: update.State, Version: update.Version, Source: update.Source, Reason: update.Reason, Host: update.Host, NextAt: update.NextAt,
+			}
+			if update.State == core.DefinitionMoved {
+				response.Definition.Update.Host, response.Definition.Update.Address = "", update.Host
 			}
 		}
 	}
@@ -234,6 +240,16 @@ func (s *Server) handleSwitchIndexerSite(w http.ResponseWriter, r *http.Request)
 	}
 	site, err := s.indexerSites.Switch(r.Context(), id, *request.Enabled)
 	s.answerIndexerSite(w, r, action, http.StatusOK, site, err)
+}
+
+// handleTryUpdateAgain makes no call itself. The worker does, within a minute.
+func (s *Server) handleTryUpdateAgain(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(w, r)
+	if !ok {
+		return
+	}
+	site, err := s.indexerSites.TryUpdateAgain(r.Context(), id)
+	s.answerIndexerSite(w, r, "retry_definition", http.StatusOK, site, err)
 }
 
 func (s *Server) handleDeleteIndexerSite(w http.ResponseWriter, r *http.Request) {

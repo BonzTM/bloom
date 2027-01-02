@@ -133,7 +133,8 @@ type DefinitionUpdate struct {
 	// Checksum is the one of the file, and Version and Source are of its set. Without it, Bloom
 	// looks at the file again.
 	Checksum, Version, Source string
-	// Reason is the one of IndexerFailure, or a text for DefinitionUnusable.
+	// Reason is the one of IndexerFailure, or a text for DefinitionUnusable. Host is the refused
+	// one, or the new address for DefinitionMoved.
 	Reason, Host string
 	Tries        int
 	NextAt       *time.Time

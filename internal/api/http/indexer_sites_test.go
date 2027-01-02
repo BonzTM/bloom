@@ -91,9 +91,17 @@ func (f *fakeIndexerSites) Switch(_ context.Context, _ string, on bool) (core.In
 	return site, err
 }
 
-func (f *fakeIndexerSites) Form(context.Context, string) (sets.SiteForm, error) {
-	f.calls = append(f.calls, "form")
+func (f *fakeIndexerSites) Form(_ context.Context, _ string, newer bool) (sets.SiteForm, error) {
+	f.calls = append(f.calls, map[bool]string{false: "form", true: "newer form"}[newer])
 	return f.form, f.err
+}
+
+func (f *fakeIndexerSites) TryUpdateAgain(context.Context, string) (core.IndexerSite, error) {
+	f.calls = append(f.calls, "try update")
+	if f.err != nil {
+		return core.IndexerSite{}, f.err
+	}
+	return f.site(), nil
 }
 
 // newIndexerHarness has the routes of a module that is on.

@@ -335,6 +335,10 @@ func testDefinitionUpdates(t *testing.T, store db.IndexerSiteStore) {
 		t.Fatal(err)
 	}
 	due("set-1", next, site.ID)
+	// The list does not go on with what was true of the site before.
+	if got, err := store.GetIndexerSite(t.Context(), site.ID); err != nil || got.Definition.Update != (core.DefinitionUpdate{}) {
+		t.Errorf("after the change: %+v, %v", got.Definition.Update, err)
+	}
 }
 
 // The copy, what Bloom knows about it, and the end of the old failure come together, and only

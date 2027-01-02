@@ -4402,6 +4402,12 @@ td > .row-actions button {
 }
 
 /* Three actions in a line would push the last one past the edge. */
+/* A site can have five buttons, which do not fit beside each other. */
+.indexers-table td > .row-actions {
+  flex-wrap: wrap;
+  min-width: 17rem;
+}
+
 .media-servers-table .row-actions {
   align-items: start;
   flex-direction: column;

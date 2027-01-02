@@ -364,6 +364,11 @@ contracts) gets an entry here.
 - A site that comes from a definition takes a newer one by itself, after that one has worked with the login
   that is stored. A site that fails with it, or has another address there, goes on with its copy, and the API
   says why. Migration 00067 adds columns.
+- **Settings → Indexers** says why such a site is not on the newest definition. **Review** shows its new
+  address or its other settings, and the site takes them after you entered the login again and it works
+  (`GET /api/v1/indexers/sites/{id}/form?version=newer`). **Try again** is
+  `POST /api/v1/indexers/sites/{id}/definition/retry`, which the security log has as
+  `indexer_site.retry_definition`.
 - `GET /api/v1/indexers/definitions/sites` lists the sites without an API that Bloom knows, and why it
   cannot use some of them yet. `POST /api/v1/indexers/sites` adds one that answers in JSON or XML, or
   with web pages, with the key, the password, or the cookie of a browser that its definition asks for.

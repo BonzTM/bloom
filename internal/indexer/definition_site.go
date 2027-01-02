@@ -170,17 +170,20 @@ func settingsContext(site core.IndexerSite, origin string) secrets.Context {
 	return secrets.Context{Purpose: settingsPurpose, RecordID: site.ID, Kind: site.Definition.ID, BaseURL: origin}
 }
 
+func refusedDefinition(code string) error {
+	return &core.IndexerSiteFieldError{Field: "definition_id", Code: code}
+}
+
 // defined gives a new site its definition of the set in use, and what the operator entered.
 // The set can change behind an open form. So the operator has to have seen this definition:
 // a password of their form can be an ordinary text in another one.
 func (s *Service) defined(ctx context.Context, site core.IndexerSite, settings Settings) (core.IndexerSite, credentials, error) {
-	refused := func(code string) error { return &core.IndexerSiteFieldError{Field: "definition_id", Code: code} }
 	if settings.DefinitionChecksum == "" {
 		return site, credentials{}, &core.IndexerSiteFieldError{Field: "definition_checksum", Code: "required"}
 	}
 	file, set, err := s.Definitions.File(ctx, settings.DefinitionID)
 	if errors.Is(err, core.ErrNotFound) {
-		return site, credentials{}, refused("invalid")
+		return site, credentials{}, refusedDefinition("invalid")
 	}
 	if err != nil {
 		return site, credentials{}, err
@@ -190,7 +193,7 @@ func (s *Service) defined(ctx context.Context, site core.IndexerSite, settings S
 	}
 	read, err := readCopy(file.Content)
 	if err != nil || file.Problem != "" {
-		return site, credentials{}, refused("not_supported")
+		return site, credentials{}, refusedDefinition("not_supported")
 	}
 	site.Definition = &core.IndexerSiteDefinition{ID: file.SiteID, Format: file.Format, Version: set.Version, Source: set.Address, Delay: read.RequestDelay}
 	return enter(site, credentials{content: file.Content}, read, settings.Values)
@@ -198,15 +201,16 @@ func (s *Service) defined(ctx context.Context, site core.IndexerSite, settings S
 
 // redefined returns the changed site with what it uses from now on, and whether a call to it
 // depends on the change.
-func (s *Service) redefined(stored core.IndexerSiteRecord, next core.IndexerSite, settings Settings) (core.IndexerSite, credentials, bool, error) {
+func (s *Service) redefined(ctx context.Context, stored core.IndexerSiteRecord, next core.IndexerSite, settings Settings) (core.IndexerSite, credentials, bool, error) {
 	if settings.DefinitionID != "" && settings.DefinitionID != stored.Definition.ID {
 		return next, credentials{}, false, &core.IndexerSiteFieldError{Field: "definition_id", Code: "invalid"}
 	}
 	if len(settings.Values) > 0 && settings.DefinitionChecksum == "" {
 		return next, credentials{}, false, &core.IndexerSiteFieldError{Field: "definition_checksum", Code: "required"}
 	}
-	if seen := settings.DefinitionChecksum; seen != "" && seen != (core.SiteDefinition{Content: stored.DefinitionContent}).Checksum() {
-		return next, credentials{}, false, core.ErrIndexerDefinitionChanged
+	if seen := settings.DefinitionChecksum; seen != "" && seen != checksumOf(stored) {
+		taken, entered, err := s.approved(ctx, stored, next, settings)
+		return taken, entered, true, err
 	}
 	read, err := readCopy(stored.DefinitionContent)
 	if err != nil {
@@ -227,6 +231,46 @@ func (s *Service) redefined(stored core.IndexerSiteRecord, next core.IndexerSite
 		next.Definition.Update = core.DefinitionUpdate{} // A newer definition can work now.
 	}
 	return next, entered, connects, err
+}
+
+// approved puts the definition of the set in use into the place of the copy, because the
+// operator saw its form. At another origin they enter every secret again, also one that was an
+// ordinary text before (SD-8 in spec 0007).
+func (s *Service) approved(ctx context.Context, stored core.IndexerSiteRecord, next core.IndexerSite, settings Settings) (core.IndexerSite, credentials, error) {
+	file, set, err := s.Definitions.File(ctx, stored.Definition.ID)
+	if errors.Is(err, core.ErrNotFound) || err == nil && settings.DefinitionChecksum != file.Checksum() {
+		return next, credentials{}, core.ErrIndexerDefinitionChanged
+	}
+	if err != nil {
+		return next, credentials{}, err
+	}
+	read, err := readCopy(file.Content)
+	if err != nil || file.Problem != "" {
+		return next, credentials{}, refusedDefinition("not_supported")
+	}
+	have, err := s.storedCredentials(stored)
+	isMissing := isMissingCredentials(err)
+	if err != nil && !isMissing {
+		return next, credentials{}, err
+	}
+	// The form does not ask for a secret that the definition does not have.
+	maps.DeleteFunc(have.secrets, func(name string, _ core.SecretText) bool { return settingOf(read, name) == nil })
+	newer, _ := carried(withoutGoneSettings(stored, read), have, file, read)
+	used := newer.site.Definition
+	maps.DeleteFunc(used.Settings, func(name, value string) bool { return !validSetting(*settingOf(read, name), value) })
+	// What was a secret before stays one, also when Bloom cannot open its value any more.
+	used.SecretNames = slices.Concat(used.SecretNames, withoutGoneSettings(stored, read).Definition.SecretNames)
+	slices.Sort(used.SecretNames)
+	used.SecretNames = slices.Compact(used.SecretNames)
+	if isMissing || !sameOrigin(stored.Address, next.Address) {
+		if err := allEnteredAgain(used.SecretNames, settings.Values); err != nil {
+			return next, credentials{}, err
+		}
+		newer.entered.secrets = nil
+	}
+	used.Version, used.Source, used.Update = set.Version, set.Address, core.DefinitionUpdate{}
+	next.Definition = used
+	return enter(next, newer.entered, read, settings.Values)
 }
 
 // withoutGoneSettings leaves out what a definition before asked for. It stays stored until
@@ -282,9 +326,9 @@ func sameOrigin(one, other string) bool {
 }
 
 // Form returns what the operator entered fields for: the settings of the definition that the
-// site keeps. The set in use can have another one, or none. It returns ErrNotFound for a site
+// site keeps, or the ones of the newer one in the set in use. It returns ErrNotFound for a site
 // with an API.
-func (s *Service) Form(ctx context.Context, id string) (sets.SiteForm, error) {
+func (s *Service) Form(ctx context.Context, id string, newer bool) (sets.SiteForm, error) {
 	stored, err := s.Store.GetIndexerSite(ctx, id)
 	if err != nil {
 		return sets.SiteForm{}, err
@@ -292,7 +336,13 @@ func (s *Service) Form(ctx context.Context, id string) (sets.SiteForm, error) {
 	if stored.Definition == nil {
 		return sets.SiteForm{}, core.ErrNotFound
 	}
-	form := sets.FormOf(core.SiteDefinition{SiteID: stored.Definition.ID, Format: stored.Definition.Format, Content: stored.DefinitionContent})
+	file := core.SiteDefinition{SiteID: stored.Definition.ID, Format: stored.Definition.Format, Content: stored.DefinitionContent}
+	if newer {
+		if file, _, err = s.Definitions.File(ctx, stored.Definition.ID); err != nil {
+			return sets.SiteForm{}, err
+		}
+	}
+	form := sets.FormOf(file)
 	form.Settings = slices.Clone(form.Settings)
 	for index := range form.Settings {
 		if slices.Contains(stored.Definition.SecretNames, form.Settings[index].Name) {

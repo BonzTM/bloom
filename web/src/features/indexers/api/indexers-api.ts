@@ -36,6 +36,11 @@ const SEARCHES_PATH = "api/v1/indexers/searches";
 // A file can be large, and the site can be slow.
 const FILE_TIMEOUT_MS = 300_000;
 
+// A site of the list, or a stored one with its copy or with the newer definition.
+export type SiteFormOf = Readonly<
+  { definitionId: string } | { siteId: string; newer: boolean }
+>;
+
 export class IndexersApi {
   readonly #client: ApiClient;
 
@@ -91,6 +96,15 @@ export class IndexersApi {
     );
   }
 
+  // Bloom tries the newer definition of the site again, within a minute.
+  retryUpdate(id: string): Promise<IndexerSite> {
+    return this.#client.requestJson(
+      `${PATH}/${id}/definition/retry`,
+      indexerSiteSchema,
+      { method: "POST" },
+    );
+  }
+
   remove(id: string): Promise<void> {
     return this.#client.requestEmpty(`${PATH}/${id}`, { method: "DELETE" });
   }
@@ -106,13 +120,10 @@ export class IndexersApi {
   }
 
   // The fields of a site of the list, or of one that is stored, which keeps its own.
-  siteForm(
-    of: Readonly<{ definitionId: string } | { siteId: string }>,
-    signal: AbortSignal,
-  ): Promise<SiteFormFields> {
+  siteForm(of: SiteFormOf, signal: AbortSignal): Promise<SiteFormFields> {
     const path =
       "siteId" in of
-        ? `${PATH}/${of.siteId}/form`
+        ? `${PATH}/${of.siteId}/form${of.newer ? "?version=newer" : ""}`
         : `${DEFINITIONS_PATH}/sites/${encodeURIComponent(of.definitionId)}`;
     return this.#client.requestJson(path, siteFormSchema, { signal });
   }

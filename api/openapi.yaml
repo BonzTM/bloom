@@ -1658,15 +1658,37 @@ paths:
       summary: Show what an operator can change at a site without an API.
       description: |
         Requires `admin.settings`. The settings are the ones of the definition that the site keeps, also
-        when the set in use has another one or none. A site with an API answers `404`.
+        when the set in use has another one or none. With `version=newer` they are the ones of the set in use. To
+        take that definition, for example at a new address, save the site with its `definition_checksum`. A site
+        with an API answers `404`.
       security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: version, in: query, schema: { type: string, enum: [newer] } }
       responses:
         "200": { description: "The addresses and the settings of the site.", content: { application/json: { schema: { $ref: "#/components/schemas/SiteForm" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/indexers/sites/{id}/definition/retry:
+    post:
+      tags: [indexers]
+      operationId: retryIndexerSiteDefinition
+      summary: Try the newer definition of a site again.
+      description: |
+        Requires `admin.settings`. Bloom tries it within a minute, and says in `update` what came of it. Without a
+        newer definition nothing happens. A site with an API answers `404`.
+      security: [{ sessionCookie: [] }, { apiKeyHeader: [] }, { apiKeyBearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200": { description: "The site.", content: { application/json: { schema: { $ref: "#/components/schemas/IndexerSite" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
@@ -8396,6 +8418,7 @@ components:
             source: { type: string, description: "Where that set is from. Absent for an upload." }
             reason: { type: string, description: "For `waiting` and `broken`, a reason of `indexer_check_failed`, `empty` when the newer definition finds nothing and the copy does not say that this is right, or `gap_too_long`. For `unusable`, a text." }
             host: { type: string, description: "The other host of a refused address." }
+            address: { type: string, description: "The new address of a site that has `moved`. Bloom makes no call there." }
             next_at: { type: string, format: date-time, description: "The next try." }
     AvailableSitesResponse:
       type: object

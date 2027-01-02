@@ -42,7 +42,8 @@ search:
   fields: {title: {selector: name}, download: {selector: file}}
 `
 
-// definitionShelf is the set in use. Its entry "version" is no file, but names the set.
+// definitionShelf is the set in use. Its entry "version" is no file, but names the set, and
+// "problem" is why this version of Bloom cannot use any file.
 type definitionShelf map[string]string
 
 // shelfLock is for a set that changes while Bloom reads it.
@@ -65,7 +66,7 @@ func (s definitionShelf) File(ctx context.Context, siteID string) (core.SiteDefi
 	if !ok {
 		return core.SiteDefinition{}, set, core.ErrNotFound
 	}
-	return core.SiteDefinition{SiteID: siteID, Format: 11, Content: []byte(text)}, set, nil
+	return core.SiteDefinition{SiteID: siteID, Format: 11, Content: []byte(text), Problem: s["problem"]}, set, nil
 }
 
 func usualDefinitions() definitionShelf {
@@ -315,7 +316,7 @@ func TestSiteGoesOnWithItsCopy(t *testing.T) {
 		h := newHarness(t)
 		site := h.createAlpha(t)
 		delete(h.definitions, "alpha")
-		if form, err := h.service.Form(t.Context(), site.ID); err != nil || form.Problem != "" || len(form.Settings) != 6 || form.Name != "Alpha" || form.Type != "private" {
+		if form, err := h.service.Form(t.Context(), site.ID, false); err != nil || form.Problem != "" || len(form.Settings) != 6 || form.Name != "Alpha" || form.Type != "private" {
 			t.Errorf("the form without its set: %+v, %v", form, err)
 		}
 		if _, err := h.service.Test(t.Context(), site.ID); err != nil {
@@ -325,10 +326,10 @@ func TestSiteGoesOnWithItsCopy(t *testing.T) {
 		row := h.store.rows[site.ID]
 		row.DefinitionContent = []byte("id: alpha\nnewpart: 1")
 		h.store.rows[site.ID] = row
-		if _, err := h.service.Form(t.Context(), other.ID); !errors.Is(err, core.ErrNotFound) {
+		if _, err := h.service.Form(t.Context(), other.ID, false); !errors.Is(err, core.ErrNotFound) {
 			t.Errorf("the form of a site with an API: %v", err)
 		}
-		if form, err := h.service.Form(t.Context(), site.ID); err != nil || form.Problem == "" || len(form.Settings) != 0 {
+		if form, err := h.service.Form(t.Context(), site.ID, false); err != nil || form.Problem == "" || len(form.Settings) != 0 {
 			t.Errorf("the form of an unreadable copy: %+v, %v", form, err)
 		}
 		before := len(h.world.all())
@@ -384,7 +385,7 @@ func TestDefinitionChangesBehindTheForm(t *testing.T) {
 		row.DefinitionContent = []byte(alpha)
 		h.store.rows[site.ID] = row
 		time.Sleep(time.Minute)
-		form, err := h.service.Form(t.Context(), site.ID)
+		form, err := h.service.Form(t.Context(), site.ID, false)
 		if user := form.Settings[len(form.Settings)-1]; err != nil || user.Name != "user" || !user.Secret() || form.Settings[4].Secret() {
 			t.Errorf("the form after a newer copy: %+v, %v", form, err)
 		}
@@ -609,7 +610,7 @@ func stepBackFrom(t *testing.T, content string) {
 		if _, err = h.service.Test(t.Context(), site.ID); indexer.FailureReason(err) != "needs_newer_version" {
 			t.Errorf("Test: %v", err)
 		}
-		if form, formErr := h.service.Form(t.Context(), site.ID); formErr != nil || form.Problem == "" || strings.Contains(form.Problem, "cannot read") {
+		if form, formErr := h.service.Form(t.Context(), site.ID, false); formErr != nil || form.Problem == "" || strings.Contains(form.Problem, "cannot read") {
 			t.Errorf("the form says %q, %v", form.Problem, formErr)
 		}
 		switched, err := h.service.Switch(t.Context(), site.ID, false)

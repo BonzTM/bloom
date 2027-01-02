@@ -2,11 +2,13 @@ package http
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/BonzTM/bloom/internal/core"
+	"github.com/BonzTM/bloom/internal/indexer/sets"
 )
 
 // SD-3 and SD-11 in the API: what goes in, and that no secret comes out.
@@ -53,6 +55,14 @@ func TestSiteWithADefinitionHasItsContract(t *testing.T) {
 	}
 	assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/IndexerSite")
 
+	// The new address of a site that has moved has its own field.
+	h.indexerSites.definition.Update = core.DefinitionUpdate{State: core.DefinitionMoved, Version: "v2", Host: "https://beta.test/"}
+	response = h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie)
+	if got = response.Body.String(); !strings.Contains(got, `"update":{"state":"moved","version":"v2","address":"https://beta.test/"}`) {
+		t.Errorf("a site that has moved: %s", got)
+	}
+	assertJSONMatchesSchema(t, loadOpenAPI(t), response.Body.Bytes(), "#/components/schemas/IndexerSite")
+
 	// A site without any setting.
 	h.indexerSites.definition = &core.IndexerSiteDefinition{ID: "alpha", Version: "v1"}
 	if got = h.sendJSON(t, http.MethodPost, indexerSitesPath, body, cookie).Body.String(); !strings.Contains(got, `"settings":{},"stored_settings":[]`) {
@@ -77,5 +87,29 @@ func TestSiteWithADefinitionHasItsContract(t *testing.T) {
 	h.indexerSites.err = &core.IndexerError{Operation: "read", Kind: core.IndexerUnreadable}
 	if got = h.sendJSON(t, http.MethodPost, indexerSitePath+"/test", "", cookie).Body.String(); !strings.Contains(got, `"reason":"unreadable_definition"`) {
 		t.Errorf("a copy that Bloom cannot read: %s", got)
+	}
+}
+
+func TestTheNewerDefinitionOfASite(t *testing.T) {
+	h, cookie := newIndexerHarness(t)
+	h.indexerSites.form = sets.SiteForm{ID: "alpha", Name: "Alpha", Checksum: "c0ffee"}
+	for path, want := range map[string]int{"/form?version=newer": 200, "/form": 200, "/form?version=oldest": 422} {
+		if got := h.request(t, http.MethodGet, indexerSitePath+path, "", cookie); got.Code != want {
+			t.Errorf("%s = %d %s", path, got.Code, got.Body)
+		}
+	}
+	if calls := h.indexerSites.calls; len(calls) != 2 || !slices.Contains(calls, "newer form") || !slices.Contains(calls, "form") {
+		t.Errorf("the service got %q", calls)
+	}
+	h.audit.reset()
+	if got := h.sendJSON(t, http.MethodPost, indexerSitePath+"/definition/retry", "", cookie); got.Code != http.StatusOK {
+		t.Errorf("another try = %d %s", got.Code, got.Body)
+	}
+	if events := h.audit.snapshot(); len(events) != 1 || events[0].Action != "indexer_site.retry_definition" {
+		t.Errorf("the security log has %+v", events)
+	}
+	h.indexerSites.err = core.ErrNotFound
+	if got := h.sendJSON(t, http.MethodPost, indexerSitePath+"/definition/retry", "", cookie); got.Code != http.StatusNotFound {
+		t.Errorf("a site with an API = %d", got.Code)
 	}
 }

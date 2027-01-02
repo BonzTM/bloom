@@ -20,11 +20,13 @@ import (
 	"github.com/BonzTM/bloom/test/runtime/standin"
 )
 
-// indexerChecks run one after the other on the same installation (spec 0004).
-var indexerChecks = []struct {
+type indexerCheck struct {
 	name string
 	run  func(context.Context, *testing.T, *site)
-}{
+}
+
+// indexerChecks run one after the other on the same installation (spec 0004).
+var indexerChecks = []indexerCheck{
 	{"module-off", checkIndexersOff},
 	{"save", checkIndexerSave},
 	{"permissions", checkIndexerPermissions},
@@ -34,9 +36,17 @@ var indexerChecks = []struct {
 	{"definition-site", checkDefinitionSite},
 	{"page-sites", checkPageSites},
 	{"cookie-site", checkCookieSite},
-	{"definition-updates", checkDefinitionUpdates},
 	{"no-calls-while-off", checkNoCallsWhileOff},
 	{"secrets", checkIndexerSecrets},
+}
+
+// definitionChecks have an installation of their own, because they wait for several looks for
+// newer definitions, and there is one in a minute.
+var definitionChecks = []indexerCheck{
+	{"module-on", turnIndexersOn},
+	{"definition-updates", checkDefinitionUpdates},
+	{"moved-site", checkMovedSite},
+	{"definition-secrets", checkDefinitionSecrets},
 }
 
 func TestIndexers(t *testing.T) {
@@ -44,17 +54,29 @@ func TestIndexers(t *testing.T) {
 		return // TestUpgrade is the one that runs.
 	}
 	t.Parallel()
-	ctx := expect(t, len(indexerChecks)*len(strings.Split(*engines, ",")), 10*time.Minute+*moduleOff)
 	for engine := range strings.SplitSeq(*engines, ",") {
-		t.Run(engine, func(t *testing.T) {
-			t.Parallel()
-			s := newSite(ctx, t, engine, engine+"-indexers", *binary)
-			for _, check := range indexerChecks {
-				t.Run(check.name, func(t *testing.T) {
-					t.Cleanup(func() { record(t, s.evidence) })
-					check.run(ctx, t, s)
-				})
-			}
+		t.Run(engine, func(t *testing.T) { runIndexerChecks(t, engine, engine+"-indexers", indexerChecks) })
+		t.Run(engine+"-definitions", func(t *testing.T) { runIndexerChecks(t, engine, engine+"-indexer-definitions", definitionChecks) })
+	}
+}
+
+// turnIndexersOn also adds a site with an API, which is the control beside the others.
+func turnIndexersOn(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	s.switchModule(ctx, t, "indexers", true)
+	s.addIndexer(ctx, t, "Beside")
+}
+
+// runIndexerChecks starts an installation for some checks, beside the others.
+func runIndexerChecks(t *testing.T, engine, folder string, checks []indexerCheck) {
+	t.Helper()
+	t.Parallel()
+	ctx := expect(t, len(checks), 10*time.Minute+*moduleOff)
+	s := newSite(ctx, t, engine, folder, *binary)
+	for _, check := range checks {
+		t.Run(check.name, func(t *testing.T) {
+			t.Cleanup(func() { record(t, s.evidence) })
+			check.run(ctx, t, s)
 		})
 	}
 }
@@ -397,6 +419,19 @@ func checkNoCallsWhileOff(ctx context.Context, t *testing.T, s *site) {
 // log, and no answer. The same search finds the name of the site, and the site got the key.
 func checkIndexerSecrets(ctx context.Context, t *testing.T, s *site) {
 	t.Helper()
+	s.noIndexerKey(ctx, t, "Right again")
+}
+
+// checkDefinitionSecrets is the same for what the checks of definitions leave. The site that has
+// moved is still stored.
+func checkDefinitionSecrets(ctx context.Context, t *testing.T, s *site) {
+	t.Helper()
+	s.noIndexerKey(ctx, t, "Moved tracker")
+}
+
+// noIndexerKey searches all records and files. The name of a stored site is the control.
+func (s *site) noIndexerKey(ctx context.Context, t *testing.T, name string) {
+	t.Helper()
 	if s.indexer.WithKey() == 0 {
 		t.Error("no site got the key, so this shows nothing")
 	}
@@ -407,7 +442,7 @@ func checkIndexerSecrets(ctx context.Context, t *testing.T, s *site) {
 				if standin.HasIndexerKey(value) {
 					t.Errorf("%s.%s has the key", table, column)
 				}
-				named = named || strings.Contains(value, "Right again")
+				named = named || strings.Contains(value, name)
 			}
 		}
 	}

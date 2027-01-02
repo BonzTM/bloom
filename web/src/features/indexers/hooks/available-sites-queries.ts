@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useModuleNews } from "../../modules/hooks/modules-queries.js";
-import type { IndexersApi } from "../api/indexers-api.js";
+import type { IndexersApi, SiteFormOf } from "../api/indexers-api.js";
 import { useIndexersApi } from "../indexers-context.js";
 
 // The list and the fields can change with every new set, so an earlier answer is never
@@ -37,11 +37,11 @@ export function useAvailableSites(accountId: string) {
   );
 }
 
-export function useSiteForm(
-  accountId: string,
-  of: Readonly<{ definitionId: string } | { siteId: string }>,
-) {
-  const key = "siteId" in of ? ["stored", of.siteId] : ["new", of.definitionId];
+export function useSiteForm(accountId: string, of: SiteFormOf) {
+  const key =
+    "siteId" in of
+      ? [of.newer ? "newer" : "stored", of.siteId]
+      : ["new", of.definitionId];
   return useIndexersQuery(accountId, ["site-form", ...key], (api, signal) =>
     api.siteForm(of, signal),
   );
