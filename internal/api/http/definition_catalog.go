@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/BonzTM/bloom/internal/core"
 	"github.com/BonzTM/bloom/internal/indexer/definition"
@@ -85,11 +86,11 @@ func siteSettingDTO(setting definition.Setting) siteSettingResponse {
 	response := siteSettingResponse{
 		Name: setting.Name, Type: setting.Type, Label: setting.Label, Secret: setting.Secret(), Default: setting.Default,
 	}
-	if note := setting.Note(); note != nil { // Its text can have HTML in it.
-		response.Default = ""
-		for _, part := range note {
-			response.Note = append(response.Note, siteNotePart(part))
-		}
+	if strings.HasPrefix(setting.Type, "info") {
+		response.Default = "" // Its text can have HTML in it. Note has the clean form.
+	}
+	for _, part := range setting.Note() {
+		response.Note = append(response.Note, siteNotePart(part))
 	}
 	for _, option := range setting.Options {
 		response.Options = append(response.Options, siteSettingOption(option))

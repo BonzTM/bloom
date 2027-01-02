@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 import type { AvailableSite } from "../api/indexer-schemas.js";
 import { mediaText } from "./indexer-format.js";
@@ -37,6 +38,8 @@ export function SitePicker({
   const id = useId();
   const search = useRef<HTMLInputElement>(null);
   const [shown, setShown] = useState(STEP);
+  // The first one of the sites that somebody asked for last.
+  const firstNew = useRef<HTMLLIElement>(null);
   const found = useMemo(() => filterSites(sites, filter), [sites, filter]);
   const languages = useMemo(() => valuesOf(sites, "language"), [sites]);
   const types = useMemo(() => valuesOf(sites, "type"), [sites]);
@@ -47,6 +50,11 @@ export function SitePicker({
   useEffect(() => {
     search.current?.focus();
   }, []);
+  useEffect(() => {
+    if (shown > STEP) {
+      firstNew.current?.focus();
+    }
+  }, [shown]);
   return (
     <div className="site-picker">
       <div
@@ -97,9 +105,14 @@ export function SitePicker({
         </label>
       </div>
       <FoundCount count={found.length} />
-      <ul className="plain-list site-picker-list">
-        {found.slice(0, shown).map((site) => (
-          <SiteRow key={site.id} site={site} onPick={onPick} />
+      <ul aria-label="Sites" className="plain-list site-picker-list">
+        {found.slice(0, shown).map((site, index) => (
+          <SiteRow
+            key={site.id}
+            ref={index === shown - STEP ? firstNew : undefined}
+            site={site}
+            onPick={onPick}
+          />
         ))}
       </ul>
       <div className="form-actions">
@@ -183,9 +196,11 @@ function Choice({
 }
 
 function SiteRow({
+  ref,
   site,
   onPick,
 }: Readonly<{
+  ref: Ref<HTMLLIElement> | undefined;
   site: AvailableSite;
   onPick: (site: AvailableSite) => void;
 }>): ReactNode {
@@ -195,7 +210,12 @@ function SiteRow({
     site.media_kinds.length === 0 ? undefined : mediaText(site),
   ].filter((fact) => fact !== undefined);
   return (
-    <li className="site-picker-row">
+    <li
+      ref={ref}
+      tabIndex={-1}
+      aria-label={site.name}
+      className="site-picker-row"
+    >
       <div>
         <strong>{site.name}</strong>
         {facts.length === 0 ? null : (

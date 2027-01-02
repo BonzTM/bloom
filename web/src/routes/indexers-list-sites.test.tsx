@@ -53,6 +53,12 @@ it("finds one of many sites, and adds it after a wrong key", async () => {
   expect(choices()).toHaveLength(25);
   await user.click(screen.getByRole("button", { name: "Show more sites" }));
   expect(choices()).toHaveLength(50);
+  // The first new one, which is the 26th.
+  const rows = within(screen.getByRole("list", { name: "Sites" })).getAllByRole(
+    "listitem",
+  );
+  expect(rows[25]).toHaveFocus();
+  expect(rows[25]).toHaveAccessibleName("Site 24");
   await user.type(search, "TRÄCK");
   expect(choices()).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Choose Tracker" }));
@@ -293,9 +299,7 @@ it("says that Bloom cannot read the definition of a site any more", async () => 
   signInMockSession();
   renderApp("/admin/indexers");
   const row = await screen.findByRole("row", { name: /^My tracker/ });
-  expect(row).toHaveTextContent(
-    "cannot use the definition of the site",
-  );
+  expect(row).toHaveTextContent("cannot use the definition of the site");
   await user.click(screen.getByRole("button", { name: "Edit My tracker" }));
   expect(
     await screen.findByText("Bloom cannot read its definition: line 2."),

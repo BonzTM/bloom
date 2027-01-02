@@ -233,3 +233,20 @@ func TestSecretsOfASite(t *testing.T) {
 		}
 	}
 }
+
+// A form shows the first choice when the file names none. So that is the default, and the
+// search of a site that is stored already uses it too.
+func TestSelectAlwaysHasAChoice(t *testing.T) {
+	t.Parallel()
+	for given, want := range map[string]string{"": "size", "default: created, ": "created", "default: CREATED, ": "size"} {
+		const free = "  - {name: free, type: checkbox, label: Free only}\n"
+		source := strings.Replace(fixture(t, "tracker"), free, free+"  - {name: sort, type: select, label: Sort, "+given+"options: {size: size, created: new}}\n", 1)
+		d, err := Read([]byte(source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := (Site{Definition: d}).values(core.IndexerQuery{})["Config.sort"]; got != want {
+			t.Errorf("with %q a request has %q, want %q", given, got, want)
+		}
+	}
+}

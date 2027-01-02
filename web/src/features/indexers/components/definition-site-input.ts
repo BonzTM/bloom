@@ -66,13 +66,9 @@ export function readDefinitionSiteInput(
       };
 }
 
-// What a field shows when nobody chose anything.
-function emptyOf({ type, options }: SiteSetting): string {
-  return type === "checkbox"
-    ? "false"
-    : type === "select"
-      ? (options?.[0]?.value ?? "")
-      : "";
+// What a field shows without a default. A select always has one.
+function emptyOf({ type }: SiteSetting): string {
+  return type === "checkbox" ? "false" : "";
 }
 
 // Undefined is a setting that only shows a text.
